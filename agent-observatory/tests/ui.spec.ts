@@ -684,13 +684,57 @@ test("viewing results keeps them unread until an explicit acknowledgement and a 
   await closeDetail(page);
   await expect(page.getByRole("button", { name: "未读 1", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "查看 整理性能基线，已完成", exact: true })).toBeVisible();
+  // Held for 撤销 (fork): the page reads it as read at once, the mark itself goes out when its popup does.
+  await expect.poll(() => marks(page).then(calls => calls.length)).toBe(1);
   const recorded = await marks(page);
-  expect(recorded).toHaveLength(1);
   expect(recorded[0]!.input.agentId).toBe("performance-baseline");
 
   await page.evaluate(() => (globalThis as Fixture).__previewCompleteAgent("performance-baseline"));
   await expect(page.getByRole("button", { name: "未读 2", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "查看 整理性能基线，已完成", exact: true }).getByLabel("已完成，未读结果", { exact: true })).toBeVisible();
+});
+
+test("标记已读 can be taken back: 撤销 in the corner sends nothing and returns to the result; left alone, the mark goes out with the popup", async ({ page }, testInfo) => {
+  await open(page, testInfo);
+  await page.getByRole("button", { name: "查看 整理性能基线，已完成", exact: true }).click();
+  const detail = page.getByTestId("agent-detail"), popup = page.getByTestId("read-undo");
+  await expect(detail.getByText("最新回复", { exact: true })).toBeVisible();
+  await expect(popup).toHaveCount(0);
+  const place = compact(page) ? null : await detail.getByText(/^未读 \d \/ 2$/).textContent();
+  await detail.getByRole("button", { name: "已读并看下一个", exact: true }).click();
+  // The next unread result opens at once and the first already counts as read, in the list and its count too; nothing has been sent.
+  await expect(detail.getByText("验证重复请求", { exact: true })).toBeVisible();
+  await expect(popup.getByText("已标记为已读", { exact: true })).toBeVisible();
+  if (!compact(page)) {
+    await expect(page.getByRole("button", { name: "未读 1", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "查看 整理性能基线，已完成", exact: true }).getByLabel("已完成，已读", { exact: true })).toBeVisible();
+  }
+  expect(await marks(page)).toEqual([]);
+  // Bottom right corner of the view; on phones above the detail's action bar, which stays usable.
+  const box = (await popup.boundingBox())!, viewport = page.viewportSize()!;
+  expect(viewport.width - (box.x + box.width)).toBeLessThanOrEqual(24);
+  expect(viewport.height - (box.y + box.height)).toBeLessThanOrEqual(compact(page) ? 100 : 24);
+  await noHorizontalOverflow(page);
+  // The popup fades in: the screenshot shows it settled.
+  await popup.evaluate(node => Promise.all((node.parentElement?.getAnimations() ?? []).map(animation => animation.finished)));
+  await screenshot(page, testInfo, "read-undo");
+  await popup.getByRole("button", { name: "撤销", exact: true }).click();
+  await expect(popup).toHaveCount(0);
+  // Back on the result it was pressed on, unread again, the queue where it was.
+  await expect(detail.getByText("整理性能基线", { exact: true }).first()).toBeVisible();
+  await expect(detail.getByLabel("已完成，未读结果", { exact: true })).toBeVisible();
+  await expect(detail.getByRole("button", { name: "已读并看下一个", exact: true })).toBeVisible();
+  if (place) { await expect(detail.getByText(place, { exact: true })).toBeVisible(); await expect(page.getByRole("button", { name: "未读 2", exact: true })).toBeVisible(); }
+  expect(await marks(page)).toEqual([]);
+  // Left alone, the mark is sent when the popup goes; only then does the host know.
+  await detail.getByRole("button", { name: "已读并看下一个", exact: true }).click();
+  await expect(popup).toBeVisible();
+  expect(await page.evaluate(() => (globalThis as Fixture).__previewGetAgent("performance-baseline").attentionTimestamp)).not.toBeNull();
+  await expect(popup).toHaveCount(0);
+  await expect.poll(() => marks(page).then(calls => calls.map(call => call.input.agentId))).toEqual(["performance-baseline"]);
+  expect(await page.evaluate(() => (globalThis as Fixture).__previewGetAgent("performance-baseline").attentionTimestamp)).toBeNull();
+  await closeDetail(page);
+  await expect(page.getByRole("button", { name: "未读 1", exact: true })).toBeVisible();
 });
 
 test("需要处理 says why in one line, and rows show questions, plans, limits, todo progress, context, merge requests and heartbeats", async ({ page }, testInfo) => {
@@ -1356,8 +1400,10 @@ test("snooze and next-result queue target one completion version and never clear
   await expect(detail.getByText(changedChild.previewReply.text, { exact: true })).toBeVisible();
   // A new result arriving while a prior queue is active is still explicitly read
   // as its own visible version; no background operation acknowledges it.
+  // The mark of the result before is held for 撤销 (fork) and sent when its popup goes: still for the version that was on screen.
+  await expect.poll(() => marks(page).then(calls => calls.length)).toBe(1);
   const beforeMarks = await marks(page);
-  expect(beforeMarks).toHaveLength(1); expect(beforeMarks[0]!.input.agentId).toBe("performance-baseline"); expect(beforeMarks[0]!.input.attentionTimestamp).toBe(next.attentionTimestamp);
+  expect(beforeMarks[0]!.input.agentId).toBe("performance-baseline"); expect(beforeMarks[0]!.input.attentionTimestamp).toBe(next.attentionTimestamp);
   await closeDetail(page);
   await expect(page.getByRole("button", { name: "未读 1", exact: true })).toBeVisible();
   await noHorizontalOverflow(page);

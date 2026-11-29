@@ -1,7 +1,7 @@
 import { joinList } from "../shared/i18n";
 import { currentLanguage } from "../shared/i18n";
 import { t } from "../shared/text";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { usePaseo, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { ScrollView, copyText, useToast } from "@getpaseo/plugin/client/react-native";
@@ -12,7 +12,7 @@ import { eventLabel, setReplyAnswered, type TelemetrySnapshot } from "../shared/
 import type { HeartbeatSummary } from "../shared/schedules";
 import { getSessionEvidence } from "../shared/history";
 import { getAgentResult, mergeAgentResult, type AgentResultState } from "../shared/results";
-import { markCompletionRead, type ReadReceipt } from "../shared/read-state";
+import { markCompletionRead, type MarkCompletionReadInput, type MarkCompletionReadResult, type ReadReceipt } from "../shared/read-state";
 import { ActionMenu, Banner, BottomBar, Button, IconButton, MetaLine, Skeleton, Spacer, Tabs, Toolbar, compactNumber, fontSize, formatDuration, relativeTime, space, type ButtonVariant, type MenuAction } from "./kit";
 import { IdentityLine, InfoButton, KeyValue, PaneLabel, StatRow, checkoutName, providerLine, useClock } from "./ui";
 import { EventGlyph, PhaseLine, hueColor, tint } from "./status";
@@ -27,6 +27,8 @@ import { useDigest } from "./use-digest";
 import { AgentDigest } from "./agent-digest";
 import { readingMemory } from "./reading-cache";
 import { readReceiptQueryKey } from "./use-read-receipts";
+import { heldReceipt, holdRead, settleReads } from "./read-undo";
+import { useReadUndoScope } from "./read-undo-toast";
 import { telemetryQueryKey } from "./use-telemetry";
 import { useInvalidateAttention } from "./attention-context";
 import { recapLook } from "../shared/recap";
@@ -51,7 +53,7 @@ import { DISPLAY_DEFAULTS, displaySettings } from "../shared/display-settings";
 interface AgentDetailProps { hostId: string; agent: AgentRecord;
   /** The page's Agents (for 子任务); the panel passes none and reads the directory only while 子任务 is open. */ agents?: AgentRecord[]; theme: PluginTheme; compact: boolean; navigation?: PluginSurfaceProps["navigation"]; onSelectAgent: (id: string) => void;
   /** Back to the list; without it (the 执行详情 panel shows one Agent) there is nothing to close. */ onClose?: () => void;
-  telemetry?: TelemetrySnapshot; onReadNext?: (receipt: ReadReceipt) => void; onSnooze?: (agent: AgentRecord) => Promise<void>; queue?: { index: number; total: number }; initialEvidenceRef?: string;
+  telemetry?: TelemetrySnapshot; /** 已读并看下一个. It may return how to come back to this result: 撤销 calls that (fork). */ onReadNext?: (receipt: ReadReceipt) => void | (() => void); onSnooze?: (agent: AgentRecord) => Promise<void>; queue?: { index: number; total: number }; initialEvidenceRef?: string;
   /** Opens 定时运行 on this Agent's schedule (and run). */ onOpenSchedules?: (focus: ScheduleFocus) => void;
   /** Heartbeats that wake this Agent (opus-B8). */ heartbeats?: readonly HeartbeatSummary[];
   /** Extra menu entries from the host view, e.g. 在观测台中查看 in the panel. */ extraActions?: readonly MenuAction[] }
@@ -110,13 +112,16 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   // receipt. A stop not seen yet comes first, whatever the turn's outcome (gemini-F7): 知道了 records no result read. On an
   // Agent the host has not loaded nothing is cleared (that would load it): the server's receipt marks it instead (P2-3, P2-4).
   const [seen, setSeen] = useState<string | null>(null);
+  // 撤销 (fork): the view's popup that can take 标记已读 back; without one the mark is sent at once, as before.
+  const undoScope = useReadUndoScope(), heldFor = useRef<string | null>(null);
   const attentionKey = `${agent.attentionTimestamp ?? ""}:${agent.lastUserMessageAt ?? ""}:${agent.stop?.at ?? ""}:${observedRound(agent) ?? ""}`;
   const unseenStop = stopUnseen(agent);
   const ackKind = seen === attentionKey ? null : acknowledgement(agent, readState);
   const acknowledge = async (next = false) => {
     // A turn the host closed mid-way has no native attention to clear: 知道了 then names the stop itself (opus-F34).
     const stopAt = ackKind === "problem" && unseenStop ? agent.stop!.at : null;
-    if (reading || !ackKind || (!agent.attentionTimestamp && !stopAt)) return;
+    // `heldFor`: a second tap before the page shows the first must not hold the mark again (that would send the first).
+    if (reading || !ackKind || heldFor.current === attentionKey || (!agent.attentionTimestamp && !stopAt)) return;
     // A result or a question is marked read only once the result it is about is on screen (a turn without a final reply
     // can be marked too: there is nothing more to wait for). A session the host has not loaded may never load (an ACP one
     // cannot be resumed), so its result may stay unreadable: the server checks the exact token then (P2-4). The result on screen
@@ -124,17 +129,24 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     const unreadable = !!result.error && agent.rawStatus === "closed";
     // Catalog migration preserves the guarded notice: if (ackKind !== "problem" && !unreadable && (!result.data || !sameResultSource(agent, result.data.source))) { toast.show("结果正在更新，请等最新回复载入后再标记"); void result.refetch(); return; }
     if (ackKind !== "problem" && !unreadable && (!result.data || !sameResultSource(agent, result.data.source))) { toast.show(t("coreAgentDetail.theResultIsUpdatingWaitForThe")); void result.refetch(); return; }
-    setReading(true);
-    try {
-      // A result names the completion shown as unread: after another prompt the host's attention still carries the first,
-      // unread one (edge-triggered), and the receipt must name the newer one (codex-F5). So does 知道了 on a stop of an unread
-      // result: on an Agent the host has not loaded, it records that result's receipt too (P2-3).
-      const completionAt = ackKind === "result" || ackKind === "problem" && readState === "unread" ? knownCompletionAt(agent) : null;
-      // A question names its round: a heartbeat's next round asks under the same host tokens, and the server marks only the
-      // round still latest there (codex-obs-attn-R2).
-      const round = ackKind === "question" ? { startedAt: agent.observedTurnStartedAt ?? null, endedAt: agent.observedTurnEndedAt ?? null } : null;
-      const answer = await markRead({ agentId: agent.id, attentionTimestamp: agent.attentionTimestamp ?? null, lastUserMessageAt: agent.lastUserMessageAt,
-        ...(ackKind === "problem" ? { kind: "error" as const, ...(stopAt ? { stopAt } : {}) } : {}), ...(completionAt ? { completionAt } : {}), ...(round ? { round } : {}) });
+    // A result names the completion shown as unread: after another prompt the host's attention still carries the first,
+    // unread one (edge-triggered), and the receipt must name the newer one (codex-F5). So does 知道了 on a stop of an unread
+    // result: on an Agent the host has not loaded, it records that result's receipt too (P2-3).
+    const completionAt = ackKind === "result" || ackKind === "problem" && readState === "unread" ? knownCompletionAt(agent) : null;
+    // A question names its round: a heartbeat's next round asks under the same host tokens, and the server marks only the
+    // round still latest there (codex-obs-attn-R2).
+    const round = ackKind === "question" ? { startedAt: agent.observedTurnStartedAt ?? null, endedAt: agent.observedTurnEndedAt ?? null } : null;
+    const kind = ackKind, input: MarkCompletionReadInput = { agentId: agent.id, attentionTimestamp: agent.attentionTimestamp ?? null, lastUserMessageAt: agent.lastUserMessageAt,
+      ...(kind === "problem" ? { kind: "error" as const, ...(stopAt ? { stopAt } : {}) } : {}), ...(completionAt ? { completionAt } : {}), ...(round ? { round } : {}) };
+    // 撤销 (fork): 标记已读 is held for a few seconds and can be taken back (client/read-undo.ts); the page shows it read at once,
+    // with the receipt the server will store: for the completion on screen, or the host's token for a reply that asks. 知道了 is
+    // sent at once, as it was: it leaves no receipt to show it by.
+    const token = completionAt ?? agent.attentionTimestamp ?? null;
+    const held = kind !== "problem" && undoScope && token ? heldReceipt(agent, token) : null;
+    const unmark = () => { heldFor.current = null; setSeen(value => value === attentionKey ? null : value); setOwnReadReceipt(null); };
+    // What the server's answer changes; whether the result is read now. A held mark gets it later, possibly after this detail
+    // closed (已读并看下一个): its popup already said 已标记为已读 and the next result is already open, so only a refusal is reported.
+    const apply = (answer: MarkCompletionReadResult): boolean => {
       if (answer.status === "read") {
         setSeen(attentionKey);
         // 知道了 on a stop is (also) recorded with the observed stop: the list and the badge read it again now.
@@ -146,15 +158,30 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
           setOwnReadReceipt(receipt);
           queryCache.setQueryData(readReceiptQueryKey, (previous: { receipts: ReadReceipt[]; error: string | null } | undefined) => ({ ...previous, receipts: [...(previous?.receipts ?? []).filter(item => item.agentId !== agent.id), receipt], error: null }));
         }
-        if (next && receipt && ackKind === "result") onReadNext?.(receipt); else toast.show(answer.message, { variant: "success" });
-      } else {
-        toast.error(answer.message);
-        // Stale: another round, prompt or stop since; the page reads the turns again at once rather than at its next poll.
-        if (answer.status === "stale") void queryCache.invalidateQueries({ queryKey: telemetryQueryKey(hostId) });
+        if (held) { /* said and done when it was pressed */ } else if (next && receipt && kind === "result") onReadNext?.(receipt); else toast.show(answer.message, { variant: "success" });
+        return true;
       }
-      void queryCache.invalidateQueries({ queryKey: readReceiptQueryKey });
-    } catch (error) { toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSyncReadStatus")); }
-    finally { setReading(false); }
+      // A held mark the server refused shows unread again. Read some other way meanwhile (opened in Paseo, which clears the
+      // same attention): that is what was asked for, nothing to report.
+      if (held) unmark();
+      const cleared = !!held && answer.status === "not_unread";
+      if (!cleared) toast.error(answer.message);
+      // Stale: another round, prompt or stop since; the page reads the turns again at once rather than at its next poll.
+      if (answer.status === "stale") void queryCache.invalidateQueries({ queryKey: telemetryQueryKey(hostId) });
+      return cleared;
+    };
+    const send = async (): Promise<boolean> => {
+      try {
+        const read = apply(await markRead(input));
+        void queryCache.invalidateQueries({ queryKey: readReceiptQueryKey });
+        return read;
+      } catch (error) { if (held) unmark(); toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSyncReadStatus")); return false; }
+    };
+    if (!held) { setReading(true); try { await send(); } finally { setReading(false); } return; }
+    heldFor.current = attentionKey; setSeen(attentionKey); setOwnReadReceipt(held);
+    // 下一个 opens now; 撤销 comes back to this result.
+    const back = next && kind === "result" ? onReadNext?.(held) : undefined;
+    holdRead({ scope: undoScope!, agentId: agent.id, receipt: held, commit: send, revert: () => { unmark(); if (typeof back === "function") back(); } });
   };
   // 已答复 / 待回复 (fork): take this Agent off 待回复 without sending it anything, or put it back. Names the reply on screen.
   const setAnswered = useRpc(setReplyAnswered), [answering, setAnswering] = useState(false);
@@ -178,7 +205,7 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   };
   const viewParent = !agent.parentAgentId ? undefined : !parentServer ? () => onSelectAgent(agent.parentAgentId!)
     : navigation ? () => openParent(agent.parentAgentId!, parentServer) : undefined;
-  const archiveOriginal = async () => { setArchiving(true); try { await paseo.agents.ref(agent.id).archive(); toast.show(t("coreAgentDetail.archived"), { variant: "success" }); onClose?.(); } catch (error) { toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotArchiveTryAgain")); } finally { setArchiving(false); } };
+  const archiveOriginal = async () => { setArchiving(true); try { /* A mark held for 撤销 is sent first: an archived Agent counts as read only by its receipt. Refused (it says why): not archived. */ if (!await settleReads()) return; await paseo.agents.ref(agent.id).archive(); toast.show(t("coreAgentDetail.archived"), { variant: "success" }); onClose?.(); } catch (error) { toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotArchiveTryAgain")); } finally { setArchiving(false); } };
   // 恢复会话 runs as a job on the server and is read every few seconds: a slow worktree rebuild outlasts the host's 30 s RPC limit (opus-F73).
   const restoring = useRestoreSession(agent.id);
   const restoreOriginal = async () => {

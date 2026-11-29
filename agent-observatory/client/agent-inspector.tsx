@@ -12,6 +12,7 @@ import { AgentDetail } from "./agent-detail";
 import { EmptyState, Skeleton, useCompactLayout, type MenuAction } from "./kit";
 import { useTelemetry } from "./use-telemetry";
 import { useReadReceipts } from "./use-read-receipts";
+import { ReadUndoScope, useHeldReads } from "./read-undo-toast";
 import { useBackground } from "./use-background";
 import { useLiveExtras } from "./use-live-extras";
 import { useHeartbeats } from "./use-schedules";
@@ -41,6 +42,8 @@ export function AgentInspector({ theme, layout, host: target, navigation, agentI
   const source = snapshot.data?.agent?.id === agentId ? snapshot.data.agent as unknown as AgentSource : null;
   const live = !!source && !source.archivedAt;
   const telemetry = useTelemetry(hostId), receipts = useReadReceipts(), background = useBackground(hostId, live);
+  // 撤销 (fork): a mark held for undo, or sent and not answered yet, already reads as read.
+  const heldReads = useHeldReads();
   const extras = useLiveExtras(hostId, live && (source?.status === "running" || source?.requiresAttention === true));
   const heartbeats = useHeartbeats(hostId, !!source);
   // Its Paseo sub-agents (2.18), so a parent whose sub-agents still work is held here as on the full page (direct ones only,
@@ -63,11 +66,12 @@ export function AgentInspector({ theme, layout, host: target, navigation, agentI
     const base = normalizeAgent(source, { project: (snapshot.data as { project?: AgentProjectPlacement | null } | undefined)?.project ?? null });
     const kids = (children.data ?? []).map(entry => normalizeAgent(entry.agent as unknown as AgentSource)).filter(child => child.parentAgentId === agentId && child.id !== agentId && child.labels["observatory.role"] !== "insight");
     const [enriched] = applyLiveExtras(enrichAgents([base, ...kids], telemetry.data, background.data), extras.data?.agents);
-    const origin = receipts.data?.archiveOrigins.find(item => item.agentId === agentId), receipt = receipts.data?.receipts.find(item => item.agentId === agentId);
+    const origin = receipts.data?.archiveOrigins.find(item => item.agentId === agentId), receipt = heldReads.find(item => item.agentId === agentId) ?? receipts.data?.receipts.find(item => item.agentId === agentId);
     return applyReadReceipt(applyArchiveReadOrigin(enriched!, origin), receipt);
-  }, [source, snapshot.data, children.data, telemetry.data, background.data, extras.data, receipts.data, agentId]);
+  }, [source, snapshot.data, children.data, telemetry.data, background.data, extras.data, receipts.data, heldReads, agentId]);
   const actions: MenuAction[] = onOpenOverview ? [{ key: "overview", label: t("coreAgentInspector.viewInObservatory"), icon: "Orbit", hint: t("coreAgentInspector.openTheFullSessionListWithThis"), onPress: () => onOpenOverview(agentId) }] : [];
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: theme.colors.surface0 }}>
+    <ReadUndoScope theme={theme} compact={compact}>
     {agent ? <AgentDetail key={`${hostId}:${agent.id}`} hostId={hostId} agent={agent} theme={theme} compact={compact} navigation={navigation} onSelectAgent={setAgentId}
       onClose={agentId !== initialId ? () => setAgentId(initialId) : undefined} telemetry={telemetry.data} onOpenSchedules={onOpenSchedules}
       heartbeats={heartbeats.data?.byAgent.get(agent.id)} extraActions={actions} />
@@ -75,5 +79,6 @@ export function AgentInspector({ theme, layout, host: target, navigation, agentI
       : snapshot.isPending || snapshot.isPlaceholderData ? <Skeleton theme={theme} rows={6} />
       : <View style={{ flex: 1, justifyContent: "center" }}><EmptyState theme={theme} icon={snapshot.error ? "WifiOff" : "SearchX"} title={snapshot.error ? t("coreAgentInspector.cannotReadThisAgentRightNow") : t("coreAgentInspector.thisAgentWasNotFoundOnThe")}
         message={snapshot.error ? t("coreAgentInspector.willRetryAutomaticallyWhenTheConnectionReturns") : undefined} action={snapshot.error ? { label: t("coreAgentInspector.retry"), icon: "RefreshCw", onPress: () => void snapshot.refetch() } : undefined} /></View>}
+    </ReadUndoScope>
   </View>;
 }

@@ -144,6 +144,8 @@
     "markAwaitingReplyHint": "撤销「标记为已答复」：重新显示在「待回复」里",
     "couldNotChangeAnswered": "无法更改答复状态，请稍后再试",
     "typeAnswer": "输入回复",
+    "markedRead": "已标记为已读",
+    "undo": "撤销",
     "thisAgent": "这个 Agent"
   },
   "coreAgentDigest": {

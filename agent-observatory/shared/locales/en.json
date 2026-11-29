@@ -156,6 +156,8 @@
     "markAwaitingReplyHint": "Undo Mark answered: show it under Awaiting reply again",
     "couldNotChangeAnswered": "Could not change the answered state. Try again later",
     "typeAnswer": "Type answer",
+    "markedRead": "Marked as read",
+    "undo": "Undo",
     "thisAgent": "this agent"
   },
   "coreAgentDigest": {

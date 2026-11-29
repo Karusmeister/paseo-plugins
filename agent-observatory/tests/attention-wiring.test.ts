@@ -58,7 +58,7 @@ test("quick replies answer one turn: the popover only beside the sentence they a
   assert.match(replies, /messageId: requestId\(agentId, key, listed\.current\), group, guard \}\);/);
   assert.match(replies, /const view = await deferred\.enqueue\(ledgerInput\(message\)\);/, "queued with them too");
   // The attention is cleared only while the turn they answer is still the latest (codex-obs-attn-R4).
-  assert.match(replies, /const clearAttention = clearingAttention\(input => markRead\(input\)\.then\(\(\) => queryClient\.invalidateQueries\(\{ queryKey: readReceiptQueryKey \}\)\), agentId, expectRound\);/);
+  assert.match(replies, /const clearAttention = clearingAttention\(input => settleReads\(\)\.then\(\(\) => markRead\(input\)\)\.then\(\(\) => queryClient\.invalidateQueries\(\{ queryKey: readReceiptQueryKey \}\)\), agentId, expectRound\);/);
 });
 
 // The resident stub and the UI chunk are separate bundles: 知道了 / 标记已读 in the chunk's detail must reach the store the

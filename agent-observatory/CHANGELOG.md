@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (fork: security-hardening) · 2026-11-26
+## Unreleased (fork: security-hardening) · 2026-11-29
+
+**Mark read can be undone for 5 seconds**
+- **Mark read** and **Mark read and next** now show a small **Marked as read · Undo** popup in the bottom right corner of the view (above the action bar on phones) for 5 seconds, the way Gmail holds a sent mail. The result reads as read at once everywhere in the observatory (lists, counts, the unread queue, which moves on to the next result), and **Undo** puts it back: unread again, and after Mark read and next you are back on the result you marked, with the queue where it was.
+- The host cannot raise an attention flag again once it is cleared, so the mark is not sent while it can still be undone: it is held on the client and sent when the 5 seconds are up, when you mark another result (only the latest mark can be undone), when the view closes or the app goes to the background, and before anything that relies on it (**Archive**, **Archive read**, a quick reply). Undo therefore sends nothing. Paseo's own sidebar badge follows when the mark is sent, up to 5 seconds later.
+- A held mark the server then refuses (a new turn started meanwhile) shows unread again with the server's reason, as before. One the host already cleared (the session was opened in Paseo meanwhile) is not reported. If the app is closed inside the 5 seconds the result may stay unread.
+- **Got it** on a failure or a stop is sent at once, as before. No server or RPC change.
 
 **Type or dictate an answer to an agent awaiting a reply**
 - Under an awaiting agent's latest reply (Result tab), **Type or dictate an answer**, and **Type answer** among its actions (beside Answer at the bottom on phones), open a reply sheet: empty and focused, sent through the same ledger as quick replies and findings (one message id per reply, confirmation before interrupting a turn or an approval, send when the turn ends, schedule), listed under its own source, Your reply.

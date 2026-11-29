@@ -23,6 +23,8 @@ import { telemetryQueryKey, useTelemetry } from "./use-telemetry";
 import { useAnalytics } from "./use-analytics";
 import { useViewPreferences } from "./use-view-preferences";
 import { readReceiptQueryKey, useReadReceipts } from "./use-read-receipts";
+import { settleReads } from "./read-undo";
+import { ReadUndoScope, useHeldReads } from "./read-undo-toast";
 import { useAgentActivity } from "./use-agent-activity";
 import { backgroundQueryKey, useBackground } from "./use-background";
 import { liveExtrasQueryKey, useLiveExtras } from "./use-live-extras";
@@ -174,7 +176,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   useEffect(() => () => { if (scrollSave.current) clearTimeout(scrollSave.current); }, []);
   const snoozes = preferences.snapshot?.snoozes ?? noSnoozes;
   // Analysis sessions the observatory starts itself (智能分析 runners) are reached from their reports, not listed as work.
-  const loadedAgents = useMemo(() => { const receipts = new Map((readReceipts ?? []).map(receipt => [receipt.agentId, receipt])); const origins = new Map((archiveOrigins ?? []).map(origin => [origin.agentId, origin])); return applyLiveExtras(enrichAgents(data.agents.filter(agent => agent.labels["observatory.role"] !== "insight"), telemetry, background), liveExtras.data?.agents).map(agent => applyReadReceipt(applyArchiveReadOrigin(agent, origins.get(agent.id)), receipts.get(agent.id))); }, [data.agents, telemetry, background, readReceipts, archiveOrigins, liveExtras.data]);
+  // 撤销 (fork): a mark held for undo, or sent and not answered yet, already reads as read (the later entry of an Agent wins).
+  const heldReads = useHeldReads();
+  const loadedAgents = useMemo(() => { const receipts = new Map([...(readReceipts ?? []), ...heldReads].map(receipt => [receipt.agentId, receipt])); const origins = new Map((archiveOrigins ?? []).map(origin => [origin.agentId, origin])); return applyLiveExtras(enrichAgents(data.agents.filter(agent => agent.labels["observatory.role"] !== "insight"), telemetry, background), liveExtras.data?.agents).map(agent => applyReadReceipt(applyArchiveReadOrigin(agent, origins.get(agent.id)), receipts.get(agent.id))); }, [data.agents, telemetry, background, readReceipts, heldReads, archiveOrigins, liveExtras.data]);
   const agents = useMemo(() => loadedAgents.filter(agent => archiveMode ? !!agent.archivedAt : !agent.archivedAt), [loadedAgents, archiveMode]);
   // Range, snooze and event-window filters change only at exact boundaries; between them the
   // derived lists keep their identity while displayed relative times still tick with `now`.
@@ -279,6 +283,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const selectRow = useCallback((agentId: string) => selectRef.current(agentId), []);
   const openFromView = (agentId: string) => { setTab("agents"); selectAgent(agentId); };
   const nextHarvest = (currentId: string) => { const start = harvestQueue.findIndex(item => item.id === currentId); for (let offset = 1; offset <= harvestQueue.length; offset++) { const index = (Math.max(0, start) + offset) % harvestQueue.length; const item = harvestQueue[index]!; const next = agents.find(agent => agent.id === item.id); if (item.id !== currentId && next && isUnreadCompletion(next) && !stopUnseen(next) && knownCompletionAt(next) === item.token && !isCompletionSnoozed(next, snoozes, Date.now())) { setQueuePosition(index); setSelectedId(item.id); return; } } setSelectedId(null); setHarvestQueue([]); toast.show(t("coreDashboard.allUnreadResultsInThisBatchHave"), { variant: "success" }); };
+  // 撤销 after 已读并看下一个 (fork): back on the result it was pressed on, with the batch and the place in it as they were.
+  const readNext = (receipt: ReadReceipt) => { const queue = harvestQueue, position = queuePosition; nextHarvest(receipt.agentId); return () => { setHarvestQueue(queue); setQueuePosition(position); setSelectedId(receipt.agentId); }; };
   // A result or a reply that asks you (待回复): the snooze is tied to it, a newer one shows again (opus-F1).
   const snoozeAgent = async (agent: AgentRecord) => { const token = snoozeToken(agent); if (!token) return; await preferences.mutate({ snooze: { agentId: agent.id, completionAt: token, until: new Date(Date.now() + 3600000).toISOString() } }); toast.show(t("coreDashboard.snoozedFor1HourNewResultsWill")); if (harvestQueue.length) nextHarvest(agent.id); };
   // From the 看板 hero: show exactly the sessions behind the tapped live count.
@@ -343,6 +349,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     setArchivingMarked(true);
     // The heartbeats are read again for this tap: one created since the first tap keeps its Agent, and a read that cannot be trusted
     // archives nothing. Only rows still eligible stay in the batch (one that started a new turn meanwhile stays out).
+    // A mark held for 撤销 is sent first (fork): the rows read it as read already, and an archived Agent counts as read only by its
+    // receipt. Refused (the detail's own notice says why): that row is not read after all, nothing is archived on this tap.
+    if (!await settleReads()) { setArchivingMarked(false); return; }
     const plan = confirmArchive(archiveMarks, agents, harvestScope, await checkHeartbeats(), { truncated: data.truncated });
     if (!plan.ok) { setArchivingMarked(false); toast.error(t("coreDashboard.nothingArchived", { value1: plan.reason })); return; }
     const queue = [...plan.ids], total = queue.length;
@@ -361,7 +370,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     }
   };
   const detail = selected
-    ? <AgentDetail key={`${host.id}:${selected.id}`} hostId={host.id} heartbeats={heartbeats.data?.byAgent.get(selected.id)} agent={selected} agents={loadedAgents} theme={theme} compact={compact} navigation={navigation} onSelectAgent={selectAgent} onClose={detailClosed} telemetry={telemetry} onReadNext={harvestQueue.length ? receipt => nextHarvest(receipt.agentId) : undefined} onSnooze={preferences.ready ? snoozeAgent : undefined} queue={detailQueue} onOpenSchedules={onOpenSchedules} initialEvidenceRef={evidenceTarget?.agentId === selected.id ? evidenceTarget.ref : undefined} />
+    ? <AgentDetail key={`${host.id}:${selected.id}`} hostId={host.id} heartbeats={heartbeats.data?.byAgent.get(selected.id)} agent={selected} agents={loadedAgents} theme={theme} compact={compact} navigation={navigation} onSelectAgent={selectAgent} onClose={detailClosed} telemetry={telemetry} onReadNext={harvestQueue.length ? readNext : undefined} onSnooze={preferences.ready ? snoozeAgent : undefined} queue={detailQueue} onOpenSchedules={onOpenSchedules} initialEvidenceRef={evidenceTarget?.agentId === selected.id ? evidenceTarget.ref : undefined} />
     : <View style={{ flex: 1, justifyContent: "center" }}><EmptyState theme={theme} icon="PanelRight" title={t("coreDashboard.selectASession")} message={t("coreDashboard.resultsTimelineAndSubtasksAppearHere")} /></View>;
   const empty = data.loading ? <Skeleton theme={theme} rows={6} />
     : data.error ? <EmptyState theme={theme} icon="WifiOff" title={t("coreDashboard.cannotLoadSessionsRightNow")} message={t("coreDashboard.willRetryAutomaticallyWhenTheConnectionReturns")} action={{ label: t("coreDashboard.retry"), onPress: onRefresh, icon: "RefreshCw" }} />
@@ -406,6 +415,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const pushDetail = compact && !!selected && listTab;
   const chrome = !(compact && tab === "insights" && hubPushed);
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: colors.surface0 }}>
+    <ReadUndoScope theme={theme} compact={compact}>
     {pushDetail ? detail : <>
       {chrome ? <Toolbar theme={theme}>
         {archiveMode ? <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.foregroundMuted, fontSize: fontSize.small }}>{archiveSummary}</Text>
@@ -490,5 +500,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       onChange={changeFilters} onReset={resetFilters} savedViews={savedViews} canSave={preferences.ready}
       onSaveView={name => preferences.mutate({ saveView: { name, view: withScroll(currentView) } }).then(() => { toast.show(t("coreDashboard.viewSaved"), { variant: "success" }); })}
       onApplyView={saved => applyView(saved.view)} onDeleteView={saved => { void preferences.mutate({ deleteSavedViewId: saved.id }).catch(() => {}); }} />
+    </ReadUndoScope>
   </View>;
 }

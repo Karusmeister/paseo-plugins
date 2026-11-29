@@ -21,6 +21,7 @@ import { ledgerNotice, messageRecord, onItsWayLabel, quickReplyGroup, quickReply
 import { answering, checkFits, clearingAttention, isSendRefused, ledgerInput, outgoingMessage, sameRound, sendChecked, type LedgerAnswer, type OutgoingMessage, type SendConfirmation } from "./send-check";
 import type { Consent, SendPlan } from "./send-plan";
 import { readReceiptQueryKey } from "./use-read-receipts";
+import { settleReads } from "./read-undo";
 import { SchedulePicker, isScheduledView, scheduleWhen } from "./schedule-send";
 
 /** A message that certainly never went out: the reply is free to be sent again, under a new id. */
@@ -70,7 +71,8 @@ export function QuickReplies({ theme, agentId, agentTitle, nudge, suggestion, ex
   const [problem, setProblem] = useState<Problem | null>(null), [refused, setRefused] = useState<string | null>(null);
   // 定时发 (2.17): the reply being scheduled, while the time picker is open.
   const [scheduling, setScheduling] = useState<QuickReply | null>(null);
-  const clearAttention = clearingAttention(input => markRead(input).then(() => queryClient.invalidateQueries({ queryKey: readReceiptQueryKey })), agentId, expectRound);
+  // A mark held for 撤销 (fork) is sent before the reply starts the next turn, or the server would refuse it as out of date.
+  const clearAttention = clearingAttention(input => settleReads().then(() => markRead(input)).then(() => queryClient.invalidateQueries({ queryKey: readReceiptQueryKey })), agentId, expectRound);
   const expect = answering(expectPrompt, agentTitle);
   // The turn start the plugin saw last, read at the tap: a later one than the round they answer is another round.
   const precheck = sameRound(async () => { const answer = await telemetry({ agentId }); return "agents" in answer ? answer.agents.find(item => item.agentId === agentId)?.turnStartedAt : null; }, expectRound, agentTitle);

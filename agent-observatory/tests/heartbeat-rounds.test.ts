@@ -149,7 +149,8 @@ test("待回复 is marked read for the round the page shows: a page left on an e
 
 test("the detail names the round of a question it marks read, and reads the turns again when the server says stale (codex-obs-attn-R2)", () => {
   assert.match(detail, /const round = ackKind === "question" \? \{ startedAt: agent\.observedTurnStartedAt \?\? null, endedAt: agent\.observedTurnEndedAt \?\? null \} : null;/);
-  assert.match(detail, /\.\.\.\(completionAt \? \{ completionAt \} : \{\}\), \.\.\.\(round \? \{ round \} : \{\}\) \}\);/);
+  assert.match(detail, /\.\.\.\(completionAt \? \{ completionAt \} : \{\}\), \.\.\.\(round \? \{ round \} : \{\}\) \};/);
+  assert.match(detail, /const read = apply\(await markRead\(input\)\);/, "that request is what is sent, at once or after the undo time (fork)");
   assert.match(detail, /if \(answer\.status === "stale"\) void queryCache\.invalidateQueries\(\{ queryKey: telemetryQueryKey\(hostId\) \}\);/);
 });
 
