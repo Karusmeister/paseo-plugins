@@ -230,7 +230,7 @@ test("the RPC handler reads fresh on request, and its answers pass the contract 
   process.env.PASEO_HOME = root;
   const handlers = new Map<string, (input: unknown, context: { paseo: unknown }) => Promise<unknown>>();
   const server = { handle(contract: { name: string }, handler: (input: unknown, context: { paseo: unknown }) => Promise<unknown>) { handlers.set(contract.name, handler); } } as unknown as PluginServerContext;
-  const schedules = registerSchedules(server, { directory: { agents: [], digest: "d", async refresh() {} } }, { debounceMs: 60_000, pollMs: 60_000, watch: () => { throw new Error("no watcher in tests"); }, log: () => {} });
+  const schedules = registerSchedules(server, { directory: { agents: [], digest: "d", async refresh() {} }, bridge: { request: async () => ({}) } }, { debounceMs: 60_000, pollMs: 60_000, watch: () => { throw new Error("no watcher in tests"); }, log: () => {} });
   try {
     await mkdir(join(root, "schedules"), { recursive: true });
     const call = async (input: unknown) => getScheduleHeartbeats.output.parse(await handlers.get("observatory.schedules.heartbeats")!(getScheduleHeartbeats.input.parse(input), { paseo: null }));

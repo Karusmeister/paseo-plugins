@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (fork: security-hardening) · 2026-12-05
+
+**Re-run a failed scheduled run**
+- A failed run in **Scheduled runs** has **Re-run** among its actions (beside Open session). It asks Paseo to run that run's schedule once more, now, with the schedule's current prompt and settings: the request Paseo's own `paseo schedule run-once` sends, which leaves the next run time and the run limit as they are. The page then shows the new run.
+- Offered while Paseo can still run the schedule: active or paused, its file still there. Not for a deleted or ended schedule, nor for a run that did not fail. While the schedule has a run going the button reads **Running now** and is disabled (Paseo runs one at a time per schedule).
+- Paseo answers a run-once request only when the run has ended, so the answer is not waited for: after asking, the schedule is inspected for up to 6 seconds until the new run appears. A refusal comes back at once and is shown in a toast. If the new run is not seen in time the toast says the re-run was requested, and the list picks it up on its next read.
+- The server checks the run in the schedule files before asking (it failed, its schedule is live and idle) and takes one request per schedule at a time. New RPC `observatory.schedules.rerun`; this is the page's only write.
+
 ## Unreleased (fork: observatory-counts-nav) · 2026-12-05
 
 **Three counts on the sidebar badge: needs you, finished, running**

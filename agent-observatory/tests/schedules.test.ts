@@ -589,7 +589,7 @@ test("failure counts split ordinary runs from heartbeats and reuse a recent buil
   } finally { await f.close(); }
 });
 
-test("registerSchedules answers the three RPCs, records in the background and exposes nudge, failure counts and close", async () => {
+test("registerSchedules answers the four RPCs, records in the background and exposes nudge, failure counts and close", async () => {
   const root = await mkdtemp(join(tmpdir(), "observatory-register-"));
   const previous = process.env.PASEO_HOME;
   process.env.PASEO_HOME = root;
@@ -600,8 +600,19 @@ test("registerSchedules answers the three RPCs, records in the background and ex
     const handlers = new Map<string, (input: unknown, context: { paseo: unknown }) => unknown>();
     const server = { handle(contract: { name: string }, handler: (input: unknown, context: { paseo: unknown }) => unknown) { handlers.set(contract.name, handler); } } as unknown as PluginServerContext;
     const directory: ScheduleDirectory = { agents: [], digest: "d", async refresh() {} };
-    const schedules = registerSchedules(server, { directory }, { debounceMs: 10, pollMs: 60_000 });
-    assert.deepEqual([...handlers.keys()].sort(), ["observatory.schedules.heartbeats", "observatory.schedules.list", "observatory.schedules.run"]);
+    // 重新运行 asks the daemon over the bridge; here the daemon records the new run and holds its answer, as it does for a real run.
+    const asked: unknown[] = [];
+    const bridge = { request: async (message: Record<string, unknown>, _responseType: string, timeout = 8000) => {
+      asked.push(message);
+      if (message.type === "schedule/inspect") return { schedule: { runs: [{ id: "r-failed", status: "failed" }, { id: "r-again", status: "running" }] } };
+      return new Promise<Record<string, unknown>>((_resolve, reject) => { setTimeout(() => reject(Object.assign(new Error("timed out"), { code: "timeout" })), timeout).unref(); });
+    } };
+    const schedules = registerSchedules(server, { directory, bridge }, { debounceMs: 10, pollMs: 60_000, rerun: { waitMs: 400, stepMs: 5 } });
+    assert.deepEqual([...handlers.keys()].sort(), ["observatory.schedules.heartbeats", "observatory.schedules.list", "observatory.schedules.rerun", "observatory.schedules.run"]);
+    assert.deepEqual(await handlers.get("observatory.schedules.rerun")!({ runId: "r-failed" }, { paseo: null }), { status: "started", message: "已开始重新运行", runId: "r-again" });
+    assert.deepEqual(asked, [{ type: "schedule/run-once", scheduleId: "s1" }, { type: "schedule/inspect", scheduleId: "s1" }]);
+    assert.equal((await handlers.get("observatory.schedules.rerun")!({ runId: "no-such-run" }, { paseo: null }) as { status: string }).status, "failed");
+    assert.equal(asked.length, 2, "a run no schedule file has is never sent to the daemon");
     assert.equal(await schedules.failuresSince(NOW - 60_000), 1); assert.equal(await schedules.heartbeatFailuresSince(NOW - 60_000), 1);
     assert.equal(await schedules.failuresSince(NOW), 0);
     const answer = await handlers.get("observatory.schedules.heartbeats")!({}, { paseo: null }) as HeartbeatsState;

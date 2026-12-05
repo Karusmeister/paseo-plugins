@@ -1988,6 +1988,57 @@ test.describe("定时运行", () => {
     await noHorizontalOverflow(page);
   });
 
+  test("a failed run of a live schedule has 重新运行: one request, then the page shows the new run (fork)", async ({ page }, testInfo) => {
+    const errors = collectErrors(page);
+    await openSchedules(page, testInfo);
+    const back = () => page.getByRole("button", { name: /^(返回列表|关闭详情)$/ }).click();
+    // Only a failed run offers it: a run that succeeded has nothing to run again.
+    let detail = await openRun(page, "每日站会摘要", "成功");
+    await expect(detail.getByTestId("schedule-rerun")).toHaveCount(0);
+    await back();
+    // The list is virtualized: on a phone the failed runs are only rendered once the feed is narrowed to them.
+    await page.getByRole("button", { name: "失败 5", exact: true }).click();
+    detail = await openRun(page, "每日站会摘要", "失败");
+    const rerun = detail.getByRole("button", { name: "立即重新运行一次 每日站会摘要", exact: true });
+    await expect(rerun).toBeEnabled();
+    await expect(detail.getByTestId("schedule-rerun").getByText("重新运行", { exact: true })).toBeVisible();
+    expect(await rpcCalls(page, "observatory.schedules.rerun")).toEqual([]);
+    await noHorizontalOverflow(page);
+    await screenshot(page, testInfo, "schedules-rerun");
+    await rerun.click();
+    await expect.poll(() => rpcCalls(page, "observatory.schedules.rerun")).toEqual([{ runId: "25700d7b-7fe9-4411-a967-2861ffc8afb2" }]);
+    await expect(page.getByText("已开始重新运行", { exact: true })).toBeVisible();
+    // The list was read again and the detail moved to the new run (though the feed still shows failed runs only), which is still
+    // going and offers no second run.
+    detail = page.getByTestId("schedule-run-detail");
+    await expect(detail.getByText("还在运行，结束后会记录最终回复。", { exact: true })).toBeVisible();
+    await expect(detail.getByTestId("schedule-rerun")).toHaveCount(0);
+    await expect(detail.getByText("fixture-rerun-1", { exact: true })).toBeVisible();
+    // Back on the failed run: its schedule is running now, so the button says so and cannot be pressed.
+    await back();
+    detail = await openRun(page, "每日站会摘要", "失败");
+    await expect(detail.getByRole("button", { name: "该定时任务正在运行，结束后才能重新运行。", exact: true })).toBeDisabled();
+    await expect(detail.getByTestId("schedule-rerun").getByText("正在运行", { exact: true })).toBeVisible();
+    expect(await rpcCalls(page, "observatory.schedules.rerun")).toHaveLength(1);
+    expect(await nestedButtons(page)).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("重新运行 is not offered once the schedule is deleted, and a refusal is shown without leaving the run (fork)", async ({ page }, testInfo) => {
+    await openSchedules(page, testInfo, "schedule-rerun-refused");
+    await (await scheduleCard(page, "旧版发布巡检")).click();
+    let detail = await openRun(page, "旧版发布巡检", "失败");
+    await expect(detail.getByTestId("schedule-rerun")).toHaveCount(0);
+    await page.getByRole("button", { name: /^(返回列表|关闭详情)$/ }).click();
+    // A paused schedule can still be run once by hand.
+    await (await scheduleCard(page, "每日环境诊断")).click();
+    detail = await openRun(page, "每日环境诊断", "失败");
+    await detail.getByTestId("schedule-rerun").click();
+    await expect(page.getByText("Paseo 拒绝了重新运行：Working directory /workspace/gone no longer exists", { exact: true })).toBeVisible();
+    await expect(detail.getByTestId("schedule-rerun")).toBeEnabled();
+    await expect(detail.getByText("daemon 重启，打断了这次运行", { exact: true }).first()).toBeVisible();
+  });
+
   test("schedule cards filter the feed, show other time zones, and 加载更早 reaches past 30 days", async ({ page }, testInfo) => {
     await openSchedules(page, testInfo);
     await expect(page.getByText("每天 02:00（UTC）", { exact: true })).toBeVisible();

@@ -99,6 +99,23 @@ export const getScheduleRun = defineRpc({
 export type ScheduleRunDetail = z.infer<typeof getScheduleRun.output>;
 
 /**
+ * 重新运行 (fork): runs the schedule of a failed run once more, now, through the daemon's own `schedule/run-once` (Paseo: "a single
+ * run of a schedule without affecting cadence"). The run is named, not the schedule: the server finds the schedule in its own files
+ * and checks that the run failed. `started`: the new run is recorded and `runId` names it · `requested`: the daemon was asked but the
+ * new run was not seen yet · `failed`: nothing ran, and `message` says why.
+ */
+export const rerunScheduleRun = defineRpc({
+  name: "observatory.schedules.rerun",
+  input: z.object({ runId: z.string().min(1).max(120) }),
+  output: z.object({ status: z.enum(["started", "requested", "failed"]), message: z.string().max(400), runId: z.string().max(120).nullable() }),
+});
+export type ScheduleRerunResult = z.infer<typeof rerunScheduleRun.output>;
+/** Whether a run offers 重新运行: it failed, its schedule file still exists, and Paseo has not ended the schedule (it refuses those). */
+export function rerunnable(run: Pick<ScheduleRunRow, "status" | "source">, schedule: Pick<ScheduleSummary, "status"> | null | undefined): boolean {
+  return run.status === "failed" && run.source === "schedule" && (schedule?.status === "active" || schedule?.status === "paused");
+}
+
+/**
  * A heartbeat (a schedule that prompts an existing Agent) as the Agent it wakes shows it: on its session row
  * (「22:35 唤醒」) and on top of its 结果. Built from the schedule files only; nothing about the Agent is read.
  */

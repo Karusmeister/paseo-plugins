@@ -1410,6 +1410,12 @@
     "thereWereTooManyRepliesSome": "There were too many replies. Some runs were searched by name, error, and links only.",
     "selectARun": "Select a run",
     "itsReplyErrorAgentAndMerge": "Its reply, error, agent, and merge requests appear here",
+    "rerun": "Re-run",
+    "rerunRunning": "Running now",
+    "rerunHint": "Re-run {value1} once now",
+    "rerunRunningHint": "This schedule is running now. Re-run is available when the run ends.",
+    "couldNotRerun": "Could not re-run: {value1}",
+    "rerunInfo": "A failed run of a schedule that still exists has Re-run. It asks Paseo to run that schedule once more now, with the schedule's current prompt and settings. The timetable and the run limit stay as they are.",
     "runsInTheLastDays": {
       "one": "{count} run in the last 7 days",
       "other": "{count} runs in the last 7 days"
@@ -2609,7 +2615,19 @@
     "m017": "Still running. The final reply will be recorded when it finishes.",
     "m018": "No final reply was recorded for this run. Read the session history.",
     "m019": "This schedule was deleted and its reply was not retained. Read the session history for the final reply.",
-    "m020": "The schedule record no longer exists. Read the session history for the final reply."
+    "m020": "The schedule record no longer exists. Read the session history for the final reply.",
+    "rerunStarted": "Re-run started",
+    "rerunFinished": "The re-run has already finished",
+    "rerunFailedAgain": "The re-run failed again",
+    "rerunRequested": "Re-run requested. It will appear in the list shortly.",
+    "rerunUnconfirmed": "Paseo's connection dropped before it confirmed the re-run. Check the list before trying again.",
+    "rerunUnreadable": "Could not read the schedule files. Try again later.",
+    "rerunScheduleGone": "This schedule no longer exists, so the run cannot be re-run.",
+    "rerunNotFailed": "Only a failed run can be re-run.",
+    "rerunEnded": "This schedule has ended, and Paseo does not run an ended schedule again.",
+    "rerunAlreadyRunning": "This schedule is already running. Re-run it when that run ends.",
+    "rerunNotSent": "The re-run was not sent to Paseo: {value1}",
+    "rerunRefused": "Paseo refused the re-run: {value1}"
   },
   "serverSendLedger": {
     "m001": "this agent",

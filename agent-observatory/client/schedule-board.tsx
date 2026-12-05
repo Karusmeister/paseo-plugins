@@ -6,7 +6,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginScreenParams, PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { FlatList, Icon, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/react-native";
-import { cadenceText, describeRunError, deviceTimeZone, filterRuns, groupRunsByDay, normalizeRunQuery, parseTime, runQuota, type RunFilter, type RunStatus, type RunWindow,
+import { cadenceText, describeRunError, deviceTimeZone, filterRuns, groupRunsByDay, normalizeRunQuery, parseTime, rerunnable, runQuota, type RunFilter, type RunStatus, type RunWindow,
   type ScheduleRunRow, type ScheduleSummary } from "../shared/schedules";
 import { getAgentResult } from "../shared/results";
 import { ActionMenu, Badge, Banner, Button, Chip, ChipBar, EmptyState, IconButton, MetaLine, SearchField, Skeleton, Spacer, SplitView, SyncStatus, Toolbar,
@@ -18,11 +18,12 @@ import { OutputText } from "./result-view";
 import { openExternalUrl } from "./open-url";
 import { RunGlyph, linkTone, runDurationLabel, runLooks, runMoment, runTimeLabel, untilLabel } from "./schedule-looks";
 import { clearScheduleFocus, focusFromParams, onScheduleFocus, peekScheduleFocus, type ScheduleFocus } from "./schedule-focus";
-import { useScheduleRun, useScheduleRuns } from "./use-schedules";
+import { useScheduleRerun, useScheduleRun, useScheduleRuns } from "./use-schedules";
 
 /**
  * 定时运行: what every Paseo schedule produced — status, duration, the Agent and workspace, the recorded final reply,
- * merge/pull requests. Paseo's own 计划 page manages schedules; this page only reads.
+ * merge/pull requests. Paseo's own 计划 page manages schedules; this page reads, with one exception (fork): a failed run
+ * of a schedule that still exists has 重新运行, which asks Paseo to run that schedule once more now.
  */
 const DAY = 86_400_000;
 /** `heartbeats` null: not chosen on this device yet — shown only when every schedule is a heartbeat (see ScheduleSurface). */
@@ -156,10 +157,23 @@ function GroupHeader({ theme, label, count, failed, today }: { theme: PluginThem
   </View>;
 }
 
-function RunDetail({ run, schedule, theme, compact, navigation, onClose, now, zone }: { run: ScheduleRunRow; schedule: ScheduleSummary | undefined; theme: PluginTheme; compact: boolean;
-  navigation: PluginSurfaceProps["navigation"]; onClose: () => void; now: number; zone: string | null }) {
+function RunDetail({ run, schedule, theme, compact, hostId, navigation, onClose, onSelect, now, zone }: { run: ScheduleRunRow; schedule: ScheduleSummary | undefined; theme: PluginTheme; compact: boolean;
+  hostId: string; navigation: PluginSurfaceProps["navigation"]; onClose: () => void; onSelect: (id: string) => void; now: number; zone: string | null }) {
   const { colors } = theme, toast = useToast(), look = runLooks[run.status];
   const detail = useScheduleRun(run.id, run.status === "running");
+  // 重新运行: one more run of this run's schedule, now. The page then shows the new run (this detail is keyed by run).
+  const rerun = useScheduleRerun(hostId);
+  const [rerunning, setRerunning] = useState(false);
+  const runAgain = async () => {
+    if (rerunning) return;
+    setRerunning(true);
+    try {
+      const result = await rerun(run.id);
+      if (result.status === "failed") toast.error(result.message);
+      else { toast.show(result.message); if (result.runId) onSelect(result.runId); }
+    } catch (error) { toast.error(t("secondaryScheduleBoard.couldNotRerun", { value1: error instanceof Error ? error.message : t("secondaryScheduleBoard.tryAgainLater") })); }
+    finally { setRerunning(false); }
+  };
   const readResult = useRpc(getAgentResult);
   const [transcript, setTranscript] = useState<{ state: "idle" | "loading" | "ready" | "error"; text: string | null; error?: string }>({ state: "idle", text: null });
   // The host directory is walked once a minute, so a run that just started may name an Agent the index has not seen yet.
@@ -201,6 +215,9 @@ function RunDetail({ run, schedule, theme, compact, navigation, onClose, now, zo
         {agentId && navigation && !unlisted ? <Button theme={theme} variant="primary" icon="ArrowUpRight" label={run.agent?.archivedAt ? t("secondaryScheduleBoard.openSessionArchived") : t("secondaryScheduleBoard.openSession")} onPress={() => open(() => navigation.openAgent({ agentId }), t("secondaryScheduleBoard.couldNotOpenSession"))} /> : null}
         {run.workspace && navigation && !unlisted ? <Button theme={theme} icon="FolderGit2" label={t("secondaryScheduleBoard.openWorkspace")} onPress={() => open(() => navigation.openWorkspace({ workspaceId: run.workspace!.id }), t("secondaryScheduleBoard.couldNotOpenWorkspace"))} /> : null}
         {run.link ? <Button theme={theme} tone={linkTone(run)} icon={run.link.state === "merged" ? "GitMerge" : "GitPullRequest"} label={t("secondaryScheduleBoard.open", { value1: run.link.label })} onPress={() => { void openExternalUrl(run.link!.url).catch(() => toast.error(t("secondaryScheduleBoard.couldNotOpenLink"))); }} /> : null}
+        {/* Paseo runs one at a time per schedule: while another run is going the button says so instead of asking. */}
+        {rerunnable(run, schedule) ? <Button theme={theme} testID="schedule-rerun" icon="RotateCw" label={schedule?.running ? t("secondaryScheduleBoard.rerunRunning") : t("secondaryScheduleBoard.rerun")}
+          accessibilityLabel={schedule?.running ? t("secondaryScheduleBoard.rerunRunningHint") : t("secondaryScheduleBoard.rerunHint", { value1: run.scheduleName })} disabled={!!schedule?.running} busy={rerunning} onPress={() => void runAgain()} /> : null}
       </View>
     </View>
     {error ? <View style={{ gap: space.xs }}>
@@ -382,7 +399,7 @@ export function ScheduleSurface({ theme, layout, host, navigation, params }: Plu
         : item.kind === "more" ? more
         : <RunRow run={item.run} theme={theme} selected={item.run.id === selectedId} now={now} onSelect={select} />} />
   </View>;
-  const detail = selected ? <RunDetail key={selected.id} run={selected} schedule={scheduleOf(selected.scheduleId)} theme={theme} compact={compact} navigation={navigation} onClose={() => setSelectedId(null)} now={now} zone={zone} />
+  const detail = selected ? <RunDetail key={selected.id} run={selected} schedule={scheduleOf(selected.scheduleId)} theme={theme} compact={compact} hostId={host.id} navigation={navigation} onClose={() => setSelectedId(null)} onSelect={select} now={now} zone={zone} />
     : <View style={{ flex: 1, justifyContent: "center" }}><EmptyState theme={theme} icon="PanelRight" tone="violet" title={t("secondaryScheduleBoard.selectARun")} message={t("secondaryScheduleBoard.itsReplyErrorAgentAndMerge")} /></View>;
   if (compact && selected) return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: colors.surface0 }}>{detail}</View>;
   const searching = compact && (searchOpen || !!searchText);
@@ -404,6 +421,7 @@ export function ScheduleSurface({ theme, layout, host, navigation, params }: Plu
         t("secondaryScheduleBoard.dataComesFromPaseoSSchedule"),
         t("secondaryScheduleBoard.readsUpToRunsFromThe2"),
         t("secondaryScheduleBoard.oneTimeSchedulesShowTheirDate"),
+        t("secondaryScheduleBoard.rerunInfo"),
         t("secondaryScheduleBoard.useSchedulesInTheSidebarTo")]} />
       <IconButton theme={theme} icon="Ellipsis" label={t("secondaryScheduleBoard.moreActions")} onPress={() => setMenuOpen(true)} />
     </Toolbar>

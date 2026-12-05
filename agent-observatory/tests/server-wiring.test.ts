@@ -15,3 +15,7 @@ test("the send capabilities carry the built-in each custom provider extends (cod
   assert.ok(handler.length > 0, "the handler is registered");
   assert.match(handler.slice(0, handler.indexOf("});")), /return steerableReply\(await capabilities\.value\);/);
 });
+
+test("定时运行 gets the host bridge: 重新运行 asks the daemon for one more run over it (fork)", () => {
+  assert.match(server, /registerSchedules\(server, \{[^}]*\bbridge\b[^}]*\}\)/);
+});

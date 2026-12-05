@@ -146,10 +146,25 @@ export function fixtureScheduleList(window = "recent", scenario = null) {
     if (Date.parse(run.startedAt) < base - 7 * DAY) continue;
     if (run.kind === "heartbeat") { week.heartbeats++; if (run.status === "failed") week.heartbeatsFailed++; } else { week.runs++; if (run.status === "failed") week.failed++; }
   }
-  return { mode: "full", unchanged: false, revision: `fixture-schedules-${window}`, generatedAt: new Date().toISOString(), window, schedules: empty ? [] : summaries(), runs: kept.map(row),
+  return { mode: "full", unchanged: false, revision: `fixture-schedules-${window}${reruns ? `-rerun${reruns}` : ""}`, generatedAt: new Date().toISOString(), window, schedules: empty ? [] : summaries(), runs: kept.map(row),
     older: all.length - allHeartbeats - (kept.length - keptHeartbeats), olderHeartbeats: allHeartbeats - keptHeartbeats, truncated: kept.length < all.length, week,
     reconstructed: empty ? 0 : runs.filter(run => run.source === "agent").length, error: null,
     notice: scenario === "schedules-notice" ? "定时运行账本损坏，已另存为 schedule-ledger.corrupt.json 并重新记录；已删除任务的旧运行会从 Agent 记录还原。" : null };
+}
+
+/**
+ * observatory.schedules.rerun (fork): the preview's daemon starts the run at once, so the list gains a running run of the same
+ * schedule. `?scenario=schedule-rerun-refused` answers like a daemon that refuses the request.
+ */
+let reruns = 0;
+export function fixtureScheduleRerun(runId, scenario = null) {
+  const run = runs.find(item => item.id === runId) ?? null;
+  if (!run || run.source !== "schedule" || !schedules.some(item => item.id === run.scheduleId)) return { status: "failed", message: "定时任务已不存在，无法重新运行。", runId: null };
+  if (run.status !== "failed") return { status: "failed", message: "只有失败的运行可以重新运行。", runId: null };
+  if (scenario === "schedule-rerun-refused") return { status: "failed", message: "Paseo 拒绝了重新运行：Working directory /workspace/gone no longer exists", runId: null };
+  const id = `fixture-rerun-${++reruns}`, startedAt = new Date().toISOString();
+  runs.unshift({ ...run, id, status: "running", scheduledFor: startedAt, startedAt, endedAt: null, output: null, error: null, agent: null, workspace: null, link: null });
+  return { status: "started", message: "已开始重新运行", runId: id };
 }
 
 /** observatory.schedules.run: the recorded reply only exists while the schedule file does. */

@@ -1,8 +1,8 @@
 import { useCallback } from "react";
 import { useRpc } from "@getpaseo/plugin/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getScheduleHeartbeats, getScheduleRun, heartbeatGuard, heartbeatsByAgent, listScheduleRuns, mergeHeartbeats, mergeScheduleRuns, type HeartbeatGuard, type HeartbeatSummary,
-  type HeartbeatsState, type RunWindow, type ScheduleRunsState } from "../shared/schedules";
+import { getScheduleHeartbeats, getScheduleRun, heartbeatGuard, heartbeatsByAgent, listScheduleRuns, mergeHeartbeats, mergeScheduleRuns, rerunScheduleRun, type HeartbeatGuard, type HeartbeatSummary,
+  type HeartbeatsState, type RunWindow, type ScheduleRerunResult, type ScheduleRunsState } from "../shared/schedules";
 import { useForeground } from "./use-foreground";
 
 /** One cache entry per window and search (`query` as `normalizeRunQuery` returns it), so a revision only ever answers its own list. */
@@ -34,6 +34,19 @@ export function useScheduleRun(runId: string | null, running: boolean) {
   const rpc = useRpc(getScheduleRun), foreground = useForeground();
   return useQuery({ queryKey: ["agent-observatory", "schedule-run", runId], queryFn: () => rpc({ runId: runId! }), enabled: !!runId && foreground,
     staleTime: running ? 5000 : Infinity, refetchInterval: running && foreground ? 10_000 : false, refetchOnWindowFocus: false, retry: 1 });
+}
+
+/**
+ * 重新运行 (fork): asks for one more run of a failed run's schedule. Unless nothing ran, every 定时运行 list of this host is read again
+ * before the answer is returned, so the new run is on the page by the time the caller selects it. A failed request throws.
+ */
+export function useScheduleRerun(hostId: string): (runId: string) => Promise<ScheduleRerunResult> {
+  const rpc = useRpc(rerunScheduleRun), cache = useQueryClient();
+  return useCallback(async (runId: string) => {
+    const result = await rpc({ runId });
+    if (result.status !== "failed") await cache.invalidateQueries({ queryKey: ["agent-observatory", hostId, "schedules"] }).catch(() => {});
+    return result;
+  }, [rpc, cache, hostId]);
 }
 
 export const heartbeatsQueryKey = (hostId: string) => ["agent-observatory", hostId, "schedule-heartbeats"] as const;

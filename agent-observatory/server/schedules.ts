@@ -7,7 +7,7 @@ import { basename, dirname, join } from "node:path";
 import type { PaseoApi } from "./paseo-types";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
-import { HEARTBEAT_LIST_MAX, HEARTBEAT_TARGETS_MAX, RUN_WINDOWS, cadenceLabel, findChangeRequest, getScheduleHeartbeats, getScheduleRun, listScheduleRuns, normalizeRunQuery, parseTime, previewOf, runSearchText, searchFold,
+import { HEARTBEAT_LIST_MAX, HEARTBEAT_TARGETS_MAX, RUN_WINDOWS, cadenceLabel, findChangeRequest, getScheduleHeartbeats, getScheduleRun, listScheduleRuns, normalizeRunQuery, parseTime, previewOf, rerunScheduleRun, runSearchText, searchFold,
   type HeartbeatSummary, type HeartbeatsResponse, type RunLink, type RunStatus, type RunWindow, type ScheduleRunDetail, type ScheduleRunRow, type ScheduleRunsResponse,
   type ScheduleRunsState, type ScheduleSummary } from "../shared/schedules";
 import { contentRevision } from "./revision";
@@ -16,6 +16,8 @@ import { telemetryDirectory } from "./telemetry";
 import { ensurePrivateDirectory, resolvePaseoHome } from "./paseo-home";
 import { redactSecrets } from "./insight-analysis";
 import { withoutUserinfo } from "../shared/change-request";
+import { createScheduleRerun, type RerunOptions, type RerunTarget } from "./schedule-rerun";
+import type { ProviderBridge } from "./provider-subagents";
 
 /**
  * 定时运行 index. The plugin SDK has no schedules API, so the daemon's own records are read (read-only):
@@ -693,6 +695,17 @@ export class ScheduleIndex {
   }
 
   /** One run's full recorded reply (only the live schedule file has it), its prompt, and how the feed describes it. */
+  /** The live schedule file a run is recorded in, read now: what 重新运行 checks before it asks the daemon (null: no file has the run). */
+  async locate(runId: string): Promise<RerunTarget | null> {
+    await this.current(null);
+    for (const file of this.files.values()) {
+      const stored = file.value.schedule, run = stored?.runs.find(candidate => candidate.id === runId);
+      if (!stored || !run) continue;
+      return { scheduleId: stored.id, scheduleStatus: stored.status, runStatus: run.status, running: stored.runs.some(candidate => candidate.status === "running"), runIds: stored.runs.map(candidate => candidate.id) };
+    }
+    return null;
+  }
+
   async run(paseo: PaseoApi | null, runId: string): Promise<ScheduleRunDetail> {
     const base = await this.current(paseo);
     const row = base.rows.find(candidate => candidate.id === runId) ?? null;
@@ -876,17 +889,22 @@ export interface ScheduleModule {
 }
 
 /**
- * 定时运行's RPCs (`observatory.schedules.list` / `.run` / `.heartbeats`) and the background recorder. Reads that only need the
+ * 定时运行's RPCs (`observatory.schedules.list` / `.run` / `.heartbeats` / `.rerun`) and the background recorder. Reads that only need the
  * schedule files (heartbeats, failure counts) reuse the last build while the watcher keeps it current (10 minutes at most),
  * otherwise for a minute; the page's list and a `fresh` heartbeat read (归档已读完成's second tap) always compare the files.
+ * `.rerun` is the page's one write: it asks the daemon, over `bridge`, to run a failed run's schedule once more (schedule-rerun.ts).
  */
-export function registerSchedules(server: PluginServerContext, dependencies: { directory: ScheduleDirectory }, options: ScheduleRecorderOptions = {}): ScheduleModule {
+export function registerSchedules(server: PluginServerContext, dependencies: { directory: ScheduleDirectory; bridge: Pick<ProviderBridge, "request"> },
+  options: ScheduleRecorderOptions & { rerun?: RerunOptions } = {}): ScheduleModule {
   const index = new ScheduleIndex({ directory: dependencies.directory });
   const recorder = new ScheduleRecorder(index, options);
   const maxAge = () => recorder.watching ? 10 * 60_000 : 60_000;
+  const rerun = createScheduleRerun(runId => index.locate(runId), dependencies.bridge, options.rerun);
   server.handle(listScheduleRuns, (input, { paseo }) => index.list(paseo, input));
   server.handle(getScheduleRun, (input, { paseo }) => index.run(paseo, input.runId));
   server.handle(getScheduleHeartbeats, input => index.heartbeats(input, maxAge()));
+  // The new run goes into the ledger soon, without waiting for the directory watcher.
+  server.handle(rerunScheduleRun, async input => { const result = await rerun(input.runId); if (result.status !== "failed") recorder.nudge(); return result; });
   recorder.start();
   return {
     nudge: agentId => recorder.nudge(agentId),

@@ -6,7 +6,7 @@ import { fixtureTokenLive, fixtureTokens } from "./tokens-fixture";
 import { fixtureDigest } from "./digest-fixture";
 import { fixtureRecapList, fixtureRecapSettings, fixtureRecapStatus, saveRecapSettings, subscribeRecapSettings } from "./recap-fixture";
 import { fixtureQuota } from "./quota-fixture";
-import { fixtureHeartbeatsResponse, fixtureScheduleList, fixtureScheduleRun } from "./schedules-fixture";
+import { fixtureHeartbeatsResponse, fixtureScheduleList, fixtureScheduleRerun, fixtureScheduleRun } from "./schedules-fixture";
 import { fixtureModels, fixtureOverview, fixtureProfiles, fixtureReportJobs, fixtureRunners, fixtureSuggestions, fixtureSuggestionsState, richInsightScenarios, runnerLabelFor } from "./insights-overview-fixture";
 import { useEffect, useMemo, useState } from "react";
 import * as Lucide from "lucide-react";
@@ -264,6 +264,7 @@ export function useRpc(contract) {
       case "observatory.recap.list": { const full = fixtureRecapList(); result = input.revision === full.revision ? { mode: "unchanged", revision: full.revision } : full; break; }
       case "observatory.recap.status": result = fixtureRecapStatus(); break;
       case "observatory.schedules.list": { const full = fixtureScheduleList(input.window ?? "recent", scenarioName()); result = input.revision === full.revision ? { mode: "unchanged", unchanged: true, revision: full.revision } : full; break; }
+      case "observatory.schedules.rerun": result = fixtureScheduleRerun(input.runId, scenarioName()); break;
       case "observatory.schedules.run": result = fixtureScheduleRun(input.runId); if (scenarioName() === "schedule-no-reply") result = { ...result, output: null, prompt: null, note: "定时任务记录已不存在，可以读取会话记录查看最后回复。" }; break;
       case "observatory.read-state.list": result = { receipts: [...fixtureReadReceipts], archiveOrigins:[...fixtureArchiveOrigins], error: null }; break;
       case "observatory.read-state.mark": {

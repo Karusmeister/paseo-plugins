@@ -94,7 +94,7 @@ export default function contribute(host: PluginServerContext) {
   const removeQuota = registerQuota(server);
   const removeDigest = registerDigest(server, { tokens: tokens.source, telemetry });
   // 定时运行 shares the once-a-minute Agent walk with 看板 and Token; its ledger records runs in the background (opus-F11).
-  const schedules = registerSchedules(server, { directory });
+  const schedules = registerSchedules(server, { directory, bridge });
   const statsRemovers: Array<() => void> = [];
   let statsClosed = false;
   const analytics = createAnalyticsEnrichment(telemetry);
