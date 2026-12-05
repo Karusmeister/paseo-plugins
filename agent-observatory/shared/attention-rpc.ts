@@ -58,6 +58,8 @@ const summarySchema = z.object({
    */
   finished: z.number().int().nonnegative().optional(),
   running: z.number().int().nonnegative().optional(),
+  /** 待回复 (violet): top-level Agents whose read reply still asks you something, not counted above. Older servers send none. */
+  awaiting: z.number().int().nonnegative().optional(),
   /** 提示音 (2.17): every waiting entry's event while the chime is on, null while it is off; older servers send none. */
   chime: chimeSchema.nullable().optional(),
 });

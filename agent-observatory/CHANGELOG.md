@@ -8,6 +8,11 @@
 - Paseo answers a run-once request only when the run has ended, so the answer is not waited for: after asking, the schedule is inspected for up to 6 seconds until the new run appears. A refusal comes back at once and is shown in a toast. If the new run is not seen in time the toast says the re-run was requested, and the list picks it up on its next read.
 - The server checks the run in the schedule files before asking (it failed, its schedule is live and idle) and takes one request per schedule at a time. New RPC `observatory.schedules.rerun`; this is the page's only write.
 
+**A fourth sidebar count: awaiting your reply (violet)**
+- The sidebar row now also shows a **violet** count, between yellow and green: agents whose last reply asks you something and that you have already read (**Awaiting reply** on the page). Once read they leave the yellow count, so before this no badge showed them. Clicking it opens Sessions filtered to **Awaiting reply**.
+- Top-level agents only, and never one already counted yellow (an unread reply that asks you stays yellow). **Mark answered** takes an agent out of it. `observatory.attention.get` sends a new optional field, `awaiting`; with an older server no violet count shows.
+- Fixes a type error in a test added with the status-since times (`npm run typecheck` now passes again).
+
 ## Unreleased (fork: observatory-counts-nav) · 2026-12-05
 
 **Three counts on the sidebar badge: needs you, finished, running**

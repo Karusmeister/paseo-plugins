@@ -211,7 +211,7 @@ export class AttentionIndex {
   }
 
   /** Everything that needs you, by the page's rules, waiting longest first within each rank. */
-  private async waiting(): Promise<{ waiting: Waiting[]; running: number; truncated: boolean; ready: boolean; failed: boolean }> {
+  private async waiting(): Promise<{ waiting: Waiting[]; running: number; awaiting: number; truncated: boolean; ready: boolean; failed: boolean }> {
     const [{ agents, truncated, ready, failed }, { snoozes, settings }] = await Promise.all([this.records(), this.sources.preferences()]);
     // The badge's reads keep running turns watched (原地打转 / 可能卡住), not only an open page's.
     void this.readTodos(agents);
@@ -222,17 +222,19 @@ export class AttentionIndex {
     // 执行中 for the blue badge: top-level Agents at work that are not already counted as needing you.
     const counted = new Set(waiting.map(item => item.agent.id));
     const running = agents.filter(agent => !agent.parentAgentId && matchesStatus(agent.status, "running") && !counted.has(agent.id)).length;
-    return { waiting, running, truncated, ready, failed };
+    // 待回复 for the violet badge: a read reply that still asks you (an unread one is already yellow).
+    const awaiting = agents.filter(agent => !agent.parentAgentId && agent.status === "idle" && !agent.pendingPermissionCount && !counted.has(agent.id)).length;
+    return { waiting, running, awaiting, truncated, ready, failed };
   }
 
   async summary(): Promise<AttentionSummary> {
-    const { waiting, running, truncated, ready, failed } = await this.waiting(), now = this.now();
+    const { waiting, running, awaiting, truncated, ready, failed } = await this.waiting(), now = this.now();
     // Todo progress is read for the page's live extras only; the badge does not need it.
     const scheduleFailures = this.sources.scheduleFailures ? await this.sources.scheduleFailures(now - 86_400_000).catch(() => null) : null;
     const alerts = this.sources.alerts?.();
     return { count: waiting.length, truncated, blocking: waiting.filter(item => item.rank === 0).length, loud: waiting.filter(item => loudPhases.has(item.phase)).length,
       entries: waiting.slice(0, 8).map(item => entryOf(item.agent, item.phase)), scheduleFailures, ready, failed,
-      finished: waiting.filter(item => item.phase === "unread").length, running, chime: alerts?.chime ? chimeEvents(waiting, alerts) : null };
+      finished: waiting.filter(item => item.phase === "unread").length, running, awaiting, chime: alerts?.chime ? chimeEvents(waiting, alerts) : null };
   }
 
   /**

@@ -19,7 +19,7 @@ function darkTheme(theme: PluginTheme) {
 }
 const hueColor = (theme: PluginTheme, hue: "red" | "amber", text = false) => darkTheme(theme) ? hue === "red" ? "#FB7185" : "#FBBF24" : hue === "red" ? text ? "#BE123C" : "#F43F5E" : text ? "#B45309" : "#D97706";
 /** The finished (green) and running (blue) badges' fills, in the same light/dark pairs as amber and red. */
-const badgeFill = (theme: PluginTheme, hue: "green" | "blue") => darkTheme(theme) ? hue === "green" ? "#34D399" : "#60A5FA" : hue === "green" ? "#059669" : "#2563EB";
+const badgeFill = (theme: PluginTheme, hue: "green" | "blue" | "violet") => { const [dark, light] = hue === "green" ? ["#34D399", "#059669"] : hue === "blue" ? ["#60A5FA", "#2563EB"] : ["#A78BFA", "#7C3AED"]; return darkTheme(theme) ? dark : light; };
 
 
 const badgeStyle = { minWidth: 22, height: 20, paddingHorizontal: 6, borderRadius: 999, alignItems: "center", justifyContent: "center" } as const;
@@ -27,7 +27,8 @@ const numberStyle: TextStyle = { fontSize: 11, fontWeight: "800", fontVariant: [
 
 /**
  * 「Agent 观测台」 in the sidebar with three counts (fork; upstream shows one, opus-B1): yellow for the Agents that need your
- * input (red when something failed or hit a limit, radiating while an approval, a question or a plan blocks one), green for
+ * input (red when something failed or hit a limit, radiating while an approval, a question or a plan blocks one), violet for
+ * read replies that still ask you something (待回复), green for
  * finished results you have not read, blue for the Agents still running. Each shows only when above zero. The numbers are
  * honest: none until the server has read the directory, none after a failed or old read, 「N+」 when the directory was too
  * large to read whole. Yellow opens a popover (a sheet on phones) of the longest-waiting Agents, each with its one-line reason;
@@ -41,7 +42,7 @@ export function ObservatorySidebarItem({ theme, host, currentScreen, openScreen,
   const split = attentionSplit(view), state = view.state;
   const Popover = useMemo(() => function AttentionPopoverItem(props: PluginPopoverProps) { return <AttentionPopover {...props} store={store} />; }, [store, AttentionPopover]);
   const amber = hueColor(theme, state?.loud ? "red" : "amber");
-  const openScope = (focus: "unread" | "running") => { void store.refresh(); openScreen({ screenId: "observatory", params: { focus, t: Date.now().toString(36) } }); };
+  const openScope = (focus: "unread" | "running" | "idle") => { void store.refresh(); openScreen({ screenId: "observatory", params: { focus, t: Date.now().toString(36) } }); };
   const badge = (key: string, count: { value: number; label: string } | null | undefined, color: string, label: string, onPress: () => void, ping = false) => count && count.value > 0
     ? <Pressable key={key} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={4} style={pressed => ({ ...badgeStyle, backgroundColor: color, opacity: pressed.pressed ? 0.8 : 1 })}>
       {ping ? <View style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" }}><BadgePing size={20} color={color} active={view.foreground !== false} /></View> : null}
@@ -49,6 +50,7 @@ export function ObservatorySidebarItem({ theme, host, currentScreen, openScreen,
     </Pressable> : null;
   const badges = split ? [
     badge("input", split.input, amber, t("boot.secondaryNeedYouViewAgents", { count: split.input.label }), () => openPopover(Popover), !!state?.blocking),
+    badge("awaiting", split.awaiting, badgeFill(theme, "violet"), t("boot.secondaryAwaitingReplyViewAgents", { count: split.awaiting?.label ?? "0" }), () => openScope("idle")),
     badge("finished", split.finished, badgeFill(theme, "green"), t("boot.secondaryFinishedViewResults", { count: split.finished.label }), () => openScope("unread")),
     badge("running", split.running, badgeFill(theme, "blue"), t("boot.secondaryRunningViewAgents", { count: split.running?.label ?? "0" }), () => openScope("running")),
   ].filter(Boolean) : [];

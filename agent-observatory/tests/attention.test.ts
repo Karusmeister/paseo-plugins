@@ -80,6 +80,8 @@ test("the server summary uses the page's rules: blocking first, oldest first, sn
   assert.equal(first.failed, false); assert.equal(first.loud, 0);
   // The sidebar's split (fork): one unread result (green); the running Agent waits on an approval, so it is not also blue.
   assert.equal(first.finished, 1); assert.equal(first.running, 0);
+  // 待回复 (violet): "done" is read and its reply asks nothing, so it is not awaiting a reply.
+  assert.equal(first.awaiting, 0);
   assert.deepEqual(first.entries.map(entry => [entry.agentId, entry.phase]), [["ask", "approval"], ["unread", "unread"]]);
   assert.equal((await index.read({ revision: first.revision })).mode, "unchanged");
   snoozes = [{ agentId: "unread", completionAt: "2026-10-11T01:00:00.000Z", until: "2026-10-11T05:00:00.000Z" }];
@@ -169,6 +171,25 @@ test("when the current status began (fork): a finished turn's end, a wait's star
   const unread = normalizeAgent({ id: "u", status: "idle", requiresAttention: true, attentionReason: "finished", attentionTimestamp: "2026-10-11T01:00:00.000Z", updatedAt: "2026-10-11T01:00:00.000Z", lastUserMessageAt: "2026-10-11T00:50:00.000Z" });
   assert.equal(statusSince(unread), "2026-10-11T01:00:00.000Z");
   assert.equal(statusSince(normalizeAgent({ id: "r", status: "running", updatedAt: T })), null, "running rows keep their live timer");
-  const approval = normalizeAgent({ id: "a", status: "running", pendingPermissions: [{ id: "1", kind: "tool", name: "Bash" }], updatedAt: "2026-10-11T03:00:00.000Z", lastActivityAt: "2026-10-11T03:00:00.000Z" });
+  const approval = normalizeAgent({ id: "a", status: "running", pendingPermissions: [{ id: "1", kind: "tool", name: "Bash" }], updatedAt: "2026-10-11T03:00:00.000Z" });
   assert.equal(typeof statusSince(approval), "string", "an approval waits from a known moment");
+});
+
+test("the violet badge counts read replies that still ask you, once, and top-level only (fork)", async () => {
+  const end = "2026-10-11T01:00:00.000Z", prompt = "2026-10-11T00:50:00.000Z";
+  const agent = (id: string, patch: Record<string, unknown> = {}) => ({ id, title: id, status: "idle", requiresAttention: false, attentionReason: "finished", attentionTimestamp: end, updatedAt: end, lastUserMessageAt: prompt, ...patch });
+  const host = fakeHost([agent("asks"), agent("asks-unread", { requiresAttention: true }), agent("asks-child", { labels: { "paseo.parent-agent-id": "asks" } }), agent("quiet")]);
+  const life = (agentId: string, asks: boolean) => ({ agentId, turnStartedAt: prompt, turnEndedAt: end, outcome: "completed" as const, completedTurns: 1, failedTurns: 0, canceledTurns: 0, totalRunMs: 600_000, permissionWaitMs: 0, replyAt: end, replyAsks: asks });
+  const index = new AttentionIndex({
+    telemetry: async () => ({ startedAt: T, persistenceError: null, agents: [life("asks", true), life("asks-unread", true), life("asks-child", true), life("quiet", false)], events: [] }) as never,
+    background: () => [], isLive: () => false, receipts: async () => ({ receipts: [], archiveOrigins: [] }), preferences: async () => ({ snoozes: [], settings: { childCompletions: false } }),
+  }, { now: () => Date.parse(T) });
+  try {
+    await index.attach(host.paseo);
+    const summary = await index.read();
+    assert.equal(summary.mode, "full");
+    if (summary.mode !== "full") return;
+    // "asks-unread" is still unread, so it counts yellow, not violet as well; the subagent and the quiet one are left out.
+    assert.equal(summary.awaiting, 1);
+  } finally { index.close(); }
 });

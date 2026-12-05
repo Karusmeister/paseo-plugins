@@ -339,13 +339,13 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   // restored and the directory has been read, so neither overrides it; `t` makes a repeated tap on the same entry count.
   const handledRequest = useRef<string | null>(null);
   // `unread` and `running` come from the sidebar's green and blue counts (fork).
-  const scopeFocus = params?.focus === "attention" || params?.focus === "unread" || params?.focus === "running" ? params.focus : null;
+  const scopeFocus = params?.focus === "attention" || params?.focus === "unread" || params?.focus === "running" || params?.focus === "idle" ? params.focus : null;
   const request = params?.agent || scopeFocus ? `${params?.agent ?? ""}|${scopeFocus ?? ""}|${params?.t ?? ""}` : null;
   useEffect(() => {
     if (!request || handledRequest.current === request || !preferences.snapshot || !hydrated.current || !known) return;
     handledRequest.current = request;
     if (scopeFocus === "attention") { resetFilters(); setRange("all"); setTab("agents"); setFocus("attention"); }
-    else if (scopeFocus === "unread" || scopeFocus === "running") showScope(scopeFocus);
+    else if (scopeFocus === "unread" || scopeFocus === "running" || scopeFocus === "idle") showScope(scopeFocus);
     if (params?.agent) { setTab("agents"); setHarvestQueue([]); selectAgent(params.agent); }
   }, [request, preferences.snapshot, known]);
   const filterState: FilterState = { status, readFilter, sessionScope, checkout, workspace, provider };

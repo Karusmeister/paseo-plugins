@@ -23,6 +23,7 @@
     "secondaryScheduledRunsFailedInTheLast": "近 24 小时 {count} 次定时运行失败",
     "secondaryFinishedViewResults": "{count} 个已完成，查看结果",
     "secondaryRunningViewAgents": "{count} 个执行中，查看是谁",
+    "secondaryAwaitingReplyViewAgents": "{count} 个待回复，查看是谁",
     "secondaryAttentionCacheExpired": "需要处理缓存已失效",
     "secondaryAttentionIsTemporarilyUnavailable": "需要处理暂时无法读取"
   },

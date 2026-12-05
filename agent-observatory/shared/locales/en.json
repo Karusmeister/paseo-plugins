@@ -35,6 +35,10 @@
       "one": "{count} running. View agent",
       "other": "{count} running. View agents"
     },
+    "secondaryAwaitingReplyViewAgents": {
+      "one": "{count} awaiting your reply. View agent",
+      "other": "{count} awaiting your reply. View agents"
+    },
     "secondaryAttentionCacheExpired": "Attention cache expired",
     "secondaryAttentionIsTemporarilyUnavailable": "Attention is temporarily unavailable"
   },
