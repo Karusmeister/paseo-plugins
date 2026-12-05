@@ -21,6 +21,8 @@
     "settingsTitle": "语言",
     "secondaryNeedYouViewAgents": "需要处理 {count} 个，查看是谁",
     "secondaryScheduledRunsFailedInTheLast": "近 24 小时 {count} 次定时运行失败",
+    "secondaryFinishedViewResults": "{count} 个已完成，查看结果",
+    "secondaryRunningViewAgents": "{count} 个执行中，查看是谁",
     "secondaryAttentionCacheExpired": "需要处理缓存已失效",
     "secondaryAttentionIsTemporarilyUnavailable": "需要处理暂时无法读取"
   },
@@ -515,7 +517,9 @@
     "showAgentsInBackgroundWorkspaces": "显示后台工作区里的 Agent",
     "offByDefaultLikePaseoBackgroundWorkspaces": "默认关闭，和 Paseo 一致：后台工作区里是 Paseo 不放进侧栏和列表的会话，例如 Paseo Bots 的聊天。打开后，这台主机的所有页面都会列出它们，并计入「需要处理」和侧栏角标。需要 Paseo 0.12 或更新版本。",
     "settingsWereNotSavedTryAgain": "设置没有保存，请重试",
-    "viewSaved": "已保存视图"
+    "viewSaved": "已保存视图",
+    "goBack": "后退",
+    "goForward": "前进"
   },
   "coreDeferred": {
     "sendAnyway": "仍然发送",
@@ -1652,7 +1656,6 @@
     "aNewResultAwaitsYou": "新结果等你查看",
     "unreadReminderSnoozed": "未读，已延后提醒",
     "resultRead": "结果已读",
-    "askingYou": "在问你 · {value1}",
     "askingYou2": "在问你",
     "noResultRecordedForThisTurn": "没有记录到这一轮的结果",
     "looping": "原地打转",
@@ -1959,7 +1962,8 @@
     "branch": "分支 {value1}",
     "worktree": "Worktree {name}",
     "hours": "{hours} 小时",
-    "hoursMinutes": "{hours} 小时 {minutes} 分"
+    "hoursMinutes": "{hours} 小时 {minutes} 分",
+    "sinceFor": "{time} 起 · {age}"
   },
   "secondaryUseViewPreferences": {
     "thisViewWasChangedOnAnother": "视图在其他客户端被修改，请重试保存。"

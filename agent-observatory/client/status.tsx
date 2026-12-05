@@ -5,10 +5,10 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import type { AgentRecord } from "../shared/model";
 import type { TelemetryEvent } from "../shared/telemetry";
-import { clockLabel, loopText, sessionPhase, type SessionPhase } from "../shared/attention";
-import { aria, control, fontSize, hairline, hue as paletteHue, isDarkTheme, radius, relativeTime, space, withAlpha, type Hue as PaletteHue } from "./kit";
+import { clockLabel, loopText, sessionPhase, statusSince, type SessionPhase } from "../shared/attention";
+import { aria, control, fontSize, hairline, hue as paletteHue, isDarkTheme, radius, space, withAlpha, type Hue as PaletteHue } from "./kit";
 import { Ping, Pop, Spin, useChangeCount } from "./motion";
-import { readLabel } from "./ui";
+import { readLabel, sinceLabel } from "./ui";
 import { useForeground } from "./use-foreground";
 
 /**
@@ -151,13 +151,15 @@ export function PhaseLine({ theme, agent, snoozed = false }: { theme: PluginThem
     : phase === "quota" ? agent.stop?.resetAt ? agent.stop.resetGuessed ? t("secondaryStatus.resetsAroundEstimated", { value1: clockLabel(agent.stop.resetAt) }) : t("secondaryStatus.resets", { value1: clockLabel(agent.stop.resetAt) }) : t("secondaryStatus.resetTimeUnknown")
     : phase === "silent" ? t("secondaryStatus.noOutputInThisTurn") : phase === "unfinished" ? agent.stop?.closedMidTurn ? t("secondaryStatus.stillRunningWhenPaseoClosed") : t("secondaryStatus.stoppedAfterAToolCall")
     : phase === "unread" ? t("secondaryStatus.aNewResultAwaitsYou") : phase === "snoozed" ? t("secondaryStatus.unreadReminderSnoozed") : phase === "done" ? t("secondaryStatus.resultRead")
-    : phase === "idle" ? agent.lastActivityAt ? t("secondaryStatus.askingYou", { value1: relativeTime(agent.lastActivityAt) }) : t("secondaryStatus.askingYou2")
+    : phase === "idle" ? t("secondaryStatus.askingYou2")
     : phase === "quiet" ? t("secondaryStatus.noResultRecordedForThisTurn") : null;
+  // When this status began (fork), after what it is about; live work and 原地打转 / 可能卡住 already say their own time.
+  const since = typeof detail === "string" && phase !== "looping" && phase !== "stuck" ? statusSince(agent) : null;
   return <View accessibilityLabel={readLabel(agent)} style={{ flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: space.xs + 2, minHeight: 26, paddingLeft: 6, paddingRight: 10, borderRadius: radius.full, backgroundColor: muted ? theme.colors.surface2 : tint(color, tintAlpha(theme)) }}>
     <Pop count={changes} size={16}><StatusGlyph theme={theme} phase={phase} /></Pop>
     <Text numberOfLines={1} style={{ color: muted ? theme.colors.foreground : text, fontSize: fontSize.small, fontWeight: "600" }}>{label}</Text>
     {detail !== null ? <Text style={{ color: muted ? theme.colors.foregroundMuted : text, fontSize: fontSize.small, opacity: 0.8 }}>·</Text> : null}
-    {typeof detail === "string" ? <Text numberOfLines={1} style={{ color: muted ? theme.colors.foregroundMuted : text, fontSize: fontSize.small }}>{detail}</Text> : detail}
+    {typeof detail === "string" ? <Text numberOfLines={1} style={{ color: muted ? theme.colors.foregroundMuted : text, fontSize: fontSize.small }}>{since ? `${detail} · ${sinceLabel(since)}` : detail}</Text> : detail}
   </View>;
 }
 

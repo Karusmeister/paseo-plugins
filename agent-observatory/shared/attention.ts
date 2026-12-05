@@ -131,6 +131,18 @@ export function waitingSince(agent: AgentRecord, phase = attentionPhase(agent)):
   return order.find((value): value is string => timestamp(value) !== null) ?? null;
 }
 
+/**
+ * When the Agent's current status began (fork): for one that needs you, the moment it started waiting (`waitingSince`, the
+ * order the popover uses); for a finished one, its turn's end. None while it runs: running rows keep their live timer. From
+ * the host's records, so it survives restarts.
+ */
+export function statusSince(agent: AgentRecord): string | null {
+  const phase = attentionPhase(agent);
+  if (phase) return waitingSince(agent, phase);
+  if (agent.status === "running" || agent.status === "initializing") return null;
+  return [agent.completionAt, agent.attentionTimestamp, agent.lastActivityAt].find((value): value is string => timestamp(value) !== null) ?? null;
+}
+
 // The summary's RPC contract is in attention-rpc.ts and the zone pattern in time-zone.ts: the resident badge uses them without
 // these rules.
 export { attentionEntrySchema, getAttention, mergeAttention } from "./attention-rpc";

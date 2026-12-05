@@ -27,6 +27,14 @@
       "one": "{count} scheduled run failed in the last 24 hours",
       "other": "{count} scheduled runs failed in the last 24 hours"
     },
+    "secondaryFinishedViewResults": {
+      "one": "{count} finished. View result",
+      "other": "{count} finished. View results"
+    },
+    "secondaryRunningViewAgents": {
+      "one": "{count} running. View agent",
+      "other": "{count} running. View agents"
+    },
     "secondaryAttentionCacheExpired": "Attention cache expired",
     "secondaryAttentionIsTemporarilyUnavailable": "Attention is temporarily unavailable"
   },
@@ -572,7 +580,9 @@
     "showAgentsInBackgroundWorkspaces": "Show agents in background workspaces",
     "offByDefaultLikePaseoBackgroundWorkspaces": "Off by default, as in Paseo: background workspaces hold sessions Paseo keeps out of its sidebar and lists, such as Paseo Bots chats. When on, every page on this host lists them, and they count toward \"Needs attention\" and the sidebar badge. Needs Paseo 0.12 or later.",
     "settingsWereNotSavedTryAgain": "Settings were not saved. Try again",
-    "viewSaved": "View saved"
+    "viewSaved": "View saved",
+    "goBack": "Go back",
+    "goForward": "Go forward"
   },
   "coreDeferred": {
     "sendAnyway": "Send anyway",
@@ -1817,7 +1827,6 @@
     "aNewResultAwaitsYou": "A new result awaits you",
     "unreadReminderSnoozed": "Unread, reminder snoozed",
     "resultRead": "Result read",
-    "askingYou": "Asking you · {value1}",
     "askingYou2": "Asking you",
     "noResultRecordedForThisTurn": "No result recorded for this turn",
     "looping": "Looping",
@@ -2169,7 +2178,8 @@
     "branch": "Branch {value1}",
     "worktree": "Worktree {name}",
     "hours": "{hours} hr",
-    "hoursMinutes": "{hours} hr {minutes} min"
+    "hoursMinutes": "{hours} hr {minutes} min",
+    "sinceFor": "since {time} · {age}"
   },
   "secondaryUseViewPreferences": {
     "thisViewWasChangedOnAnother": "This view was changed on another client. Try saving again."

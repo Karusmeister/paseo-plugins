@@ -8,10 +8,10 @@ import { contextPressure, ownTurnRunning, parentServerOf, type AgentRecord, type
 import { recapLook, type RecapView } from "../shared/recap";
 import { RecapLine } from "./recap";
 import type { DashboardGroup, DashboardRow } from "../shared/dashboard-model";
-import { reasonLine, type AttentionPhase, type ReasonLine } from "../shared/attention";
+import { reasonLine, statusSince, type AttentionPhase, type ReasonLine } from "../shared/attention";
 import type { HeartbeatSummary } from "../shared/schedules";
 import { HueDot, MetaLine, aria, fontSize, hairline, hueFor, radius, relativeTime, space } from "./kit";
-import { providerLine, readLabel, shortDuration, stateName } from "./ui";
+import { providerLine, readLabel, shortDuration, sinceLabel, stateName } from "./ui";
 import { Flash, Pop, useChangeCount } from "./motion";
 import { LiveTimer, PhasePill, PhaseTag, Spinner, StatusGlyph, activePhases, hueColor, loudPhases, phaseOf, phases, tint, tintAlpha, type Hue, type Phase } from "./status";
 import { ScheduleBadge } from "./schedule-looks";
@@ -29,9 +29,11 @@ export type SessionItem =
    */
   | { kind: "row"; key: string; row: DashboardRow; childUnread: number; childAttention: number; childPhase: AttentionPhase | null; childRunning: number; snoozed: boolean };
 
-/** Running turns show elapsed time; everything else the latest activity. */
+/** Running turns show elapsed time; finished ones and those that need you when that began (fork); anything else the latest activity. */
 export function agentTimeLabel(agent: AgentRecord, now: number): string {
-  return agent.activeTurnStartedAt ? shortDuration(Math.max(0, now - Date.parse(agent.activeTurnStartedAt))) : relativeTime(agent.lastActivityAt || agent.updatedAt || agent.createdAt, now);
+  if (agent.activeTurnStartedAt && !agent.pendingPermissionCount && agent.status !== "waiting") return shortDuration(Math.max(0, now - Date.parse(agent.activeTurnStartedAt)));
+  const since = statusSince(agent);
+  return since ? sinceLabel(since, now) : relativeTime(agent.lastActivityAt || agent.updatedAt || agent.createdAt, now);
 }
 function countDescendants(row: DashboardRow, match: (agent: AgentRecord) => boolean): number {
   let count = 0;

@@ -5,6 +5,7 @@ import { Icon } from "@getpaseo/plugin/client/react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { completionReadState, stopShown, stopUnseen, waitingKind, type AgentRecord, type AgentStatus } from "../shared/model";
 import { stopLabels } from "../shared/stop-reason";
+import { clockLabel } from "../shared/attention";
 import { IconButton, ProjectMark, Sheet, StatusDot, fontSize, hairline, hue, radius, space, toneColor, type Tone } from "./kit";
 import { useForeground } from "./use-foreground";
 
@@ -42,6 +43,12 @@ export function checkoutName(agent: AgentRecord): string {
 export const providerLine = (agent: Pick<AgentRecord, "provider" | "model">) => agent.model ? `${agent.provider} · ${agent.model}` : agent.provider;
 
 /** 42 秒 / 8 分 / 2 小时 5 分 — list-sized durations that change at most once a minute after the first. */
+/** 「since 14:32 · 12 min」 (fork): the clock time a status began, then how long ago, by the device's clock. */
+export function sinceLabel(value: string, now = Date.now()): string {
+  const at = Date.parse(value);
+  if (!Number.isFinite(at)) return "";
+  return t("secondaryUi.sinceFor", { time: clockLabel(at, now), age: shortDuration(Math.max(0, now - at)) });
+}
 export function shortDuration(milliseconds: number): string {
   if (!Number.isFinite(milliseconds) || milliseconds < 0) return "";
   const seconds = Math.floor(milliseconds / 1000);

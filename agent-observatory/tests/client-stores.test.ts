@@ -33,6 +33,20 @@ test("the sidebar badge shows an honest count: none before the first directory r
   assert.equal(attentionUnreliable(serverFailed, now), true, "the popover says it cannot read instead of 「正在读取」");
 });
 
+test("the sidebar's three badges split the count: needs input, unread results, running (fork)", async () => {
+  const { attentionSplit } = await import("../client/use-attention");
+  const now = 1_000_000;
+  const view = (patch: Partial<AttentionSummary>, error: string | null = null) => ({ state: { ...summary(patch), revision: "r" }, error, at: now });
+  assert.deepEqual(attentionSplit(view({ count: 5, finished: 2, running: 4 }), now),
+    { input: { value: 3, label: "3" }, finished: { value: 2, label: "2" }, running: { value: 4, label: "4" } });
+  assert.deepEqual(attentionSplit(view({ count: 5, finished: 2, running: 0, truncated: true }), now),
+    { input: { value: 3, label: "3+" }, finished: { value: 2, label: "2+" }, running: { value: 0, label: "0+" } });
+  assert.deepEqual(attentionSplit(view({ count: 3 }), now), { input: { value: 3, label: "3" }, finished: { value: 0, label: "0" }, running: null }, "an older server: all of it needs you");
+  assert.equal(attentionSplit(view({ count: 3, finished: 1, running: 2 }, "offline"), now), null, "a failed read shows no badges");
+  assert.equal(attentionSplit(view({ count: 3, finished: 1, running: 2, ready: false }), now), null, "nor does one before the first directory read");
+  assert.equal(attentionSplit(view({ count: 2, finished: 5, running: 0 }), now)!.input.value, 0, "never below zero");
+});
+
 test("the sidebar store reads only while shown and in the foreground, and sends its revision", async () => {
   const { createAttentionStore } = await import("../client/use-attention");
   const calls: Array<{ revision?: string }> = [];

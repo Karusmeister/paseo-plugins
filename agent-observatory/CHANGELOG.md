@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased (fork: observatory-counts-nav) · 2026-12-05
+
+**Three counts on the sidebar badge: needs you, finished, running**
+- The **Agent Observatory** row in Paseo's sidebar now shows up to three counts instead of one, each only when above zero: **yellow** for the agents that need your input (approvals, questions, plans, replies that ask you something, failures and stops; red as before when something failed or hit a limit, and still pulsing while an approval, a question or a plan blocks an agent), **green** for finished results you have not read yet, and **blue** for the agents still running that need nothing from you.
+- Yellow opens the same popover of waiting agents as before. Green opens the Sessions view filtered to **Unread**; blue opens it filtered to **Running**.
+- The counts follow the old rules: none until the server has read the directory, none after a failed or old read, `N+` when the directory was too large to read whole. Snoozed results and subagent results (unless counted in the settings) stay out of green, as they stayed out of the single count. Blue counts top-level agents only and leaves out those already counted yellow, so the three numbers never overlap; the page's **Running** chip counts subagents and waiting agents too, so it can show more.
+- The attention summary (`observatory.attention.get`) sends two new optional fields, `finished` and `running`. A client talking to an older server shows the single yellow count as before.
+
+**When each status began: "since 14:32 · 12 min"**
+- Agents that need you and finished agents now show the clock time their current status began, then how long ago: in each session row (where the relative "12 min ago" was), in the sidebar popover of waiting agents, and after the status in an agent's details (for example **Unread · A new result awaits you · since 11:01 · 3 min**). Older times read **Yesterday 14:32** or with the date.
+- A waiting agent counts from when it started waiting (the same moment the popover sorts by), a finished one from its turn's end, a limit or a stop from when it stopped. Running agents keep their live timer. The times come from the host's agent records, so they stay the same after a restart.
+- **Asking you** in the details no longer repeats a relative time of its own.
+
+**Back and forward on the observatory page**
+- **‹** and **›** at the left of the page's toolbar go back to the previous place you were on the page and forward again, like Go Back / Go Forward in an editor or a browser: switching a view tab (Sessions, Dashboard, Tokens, …), opening or closing an agent's details, and the status scopes (Needs attention, Running, Unread, Awaiting reply, Snoozed) are each a step. Going back and then somewhere new drops the steps ahead. The buttons are greyed out at either end.
+- The steps are kept per page (overview, archive) and host for the app session, so leaving the screen and opening it again keeps them; the last 50 are kept. Restoring the saved view when the page opens is not a step. Search text, project, range and other filters are not steps.
+- On phones the buttons sit in the toolbar of the list views; an agent's full-screen details keep their own close button. No keyboard shortcut or mouse side-button support yet.
+
 ## Unreleased (fork: security-hardening) · 2026-11-29
 
 **Mark read can be undone for 5 seconds**

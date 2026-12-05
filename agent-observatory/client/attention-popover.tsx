@@ -5,8 +5,9 @@ import type { PluginPopoverProps } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { popoverReplies, reasonText, type AttentionEntry } from "../shared/attention";
-import { Button, EmptyState, MetaLine, Skeleton, aria, fontSize, hairline, hue, radius, relativeTime, space } from "./kit";
+import { Button, EmptyState, MetaLine, Skeleton, aria, fontSize, hairline, hue, radius, space } from "./kit";
 import { StatusGlyph, hueColor, type Phase } from "./status";
+import { sinceLabel } from "./ui";
 import { attentionCount, attentionUnreliable, useAttentionView, type AttentionStore } from "./use-attention";
 import { AgentApprovals } from "./permission-panel";
 import { QuickReplies } from "./quick-replies";
@@ -109,7 +110,7 @@ function EntryRow({ theme, entry, now, onPress }: { theme: PluginTheme; entry: A
     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
         <Text numberOfLines={1} style={{ flex: 1, color: colors.foreground, fontSize: fontSize.small, fontWeight: "600" }}>{entry.title || t("coreAttentionPopover.untitledAgent")}</Text>
-        {entry.since ? <Text style={{ color: colors.foregroundMuted, fontSize: 11, fontVariant: ["tabular-nums"] }}>{relativeTime(entry.since, now)}</Text> : null}
+        {entry.since ? <Text style={{ color: colors.foregroundMuted, fontSize: 11, fontVariant: ["tabular-nums"] }}>{sinceLabel(entry.since, now)}</Text> : null}
       </View>
       <Text numberOfLines={2} style={{ color: hueColor(theme, reason.hue, "text"), fontSize: fontSize.meta, lineHeight: 17, fontWeight: "600" }}>{reason.text}</Text>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 2 }}>

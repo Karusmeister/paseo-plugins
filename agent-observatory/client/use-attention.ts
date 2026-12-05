@@ -110,3 +110,16 @@ export function useAttentionStore(stores: AttentionStores, hostId: string): Atte
 }
 /** Subscribes to a store; the store reads while anyone is subscribed and the app is in the foreground. */
 export function useAttentionView(store: AttentionStore): AttentionView { return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot); }
+/**
+ * The sidebar's three badges (fork): needs your input (yellow), unread results (green) and running Agents (blue). Shown under
+ * the same rule as the single count: none until the server has read the directory, after a failed read or when it is old. An
+ * older server that sends no split shows everything as needing you, and no running count.
+ */
+export interface AttentionSplit { input: { value: number; label: string }; finished: { value: number; label: string }; running: { value: number; label: string } | null }
+export function attentionSplit(view: AttentionView, now = view.now ?? Date.now()): AttentionSplit | null {
+  const total = attentionCount(view, now), state = view.state;
+  if (!total || !state) return null;
+  const label = (value: number) => ({ value, label: state.truncated ? `${value}+` : String(value) });
+  const finished = Math.min(state.finished ?? 0, state.count);
+  return { input: label(state.count - finished), finished: label(finished), running: state.running === undefined ? null : label(state.running) };
+}

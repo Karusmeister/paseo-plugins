@@ -46,6 +46,7 @@ import { StatsCompare } from "./stats-compare";
 import { TokenBoard } from "./token-board";
 import { sessionOutputRates, tokenTotal } from "../shared/tokens";
 import { ViewTabs, type ViewTab } from "./view-tabs";
+import { canStep, createHistory, currentOf, navKey, replaceCurrent, step, visit, type NavHistory } from "./nav-history";
 import { Swimlane } from "./swimlane";
 import { SessionList, countRunningDescendants, groupTitles, type SessionItem } from "./session-list";
 import { LiveDot, PhaseLegend, StatusChip, hueColor } from "./status";
@@ -71,6 +72,9 @@ let returningAt = 0;
 const sessionQueries = new Map<string, string>();
 // 显示后台工作区 per host as last read, so a page opened again reads the right directory before its settings arrive.
 const backgroundShown = new Map<string, boolean>();
+/** Back / forward (fork): where you were on this page, per page and host, for this app session; reopening the screen keeps it. */
+type NavLocation = { tab: DashboardTab; agentId: string | null; focus: "all" | "attention"; status: AgentStatus | "all"; readFilter: "all" | "unread" | "read"; snoozed: boolean };
+const navHistories = new Map<string, NavHistory<NavLocation>>();
 
 export function DashboardSurface(props: DashboardProps) {
   const [backgroundWorkspaces, setBackgroundWorkspaces] = useState(() => backgroundShown.get(props.host.id) ?? false);
@@ -174,6 +178,35 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   useEffect(() => { if (!hydrated.current) return; if (query) sessionQueries.set(viewStorageKey, query); else sessionQueries.delete(viewStorageKey); }, [query, viewStorageKey]);
   useEffect(() => { if (!hydrated.current) return; const timer = setTimeout(() => { void preferences.saveView(withScroll(syncedView)).catch(() => {}); }, 650); return () => clearTimeout(timer); }, [syncedView, preferences.saveView]);
   useEffect(() => () => { if (scrollSave.current) clearTimeout(scrollSave.current); }, []);
+  // Back / forward (fork). Each place you open is a step; the saved view settling in while the page opens is not.
+  const location: NavLocation = { tab, agentId: selectedId, focus, status, readFilter, snoozed: showSnoozed }, locationKey = navKey(location);
+  const settled = hydrated.current, stored = navHistories.get(viewStorageKey);
+  const navHistory = useRef<NavHistory<NavLocation>>(stored ?? createHistory(location));
+  const [, setNavVersion] = useState(0);
+  const navState = useRef({ key: viewStorageKey, fresh: true, settled: false, travelling: null as string | null });
+  useEffect(() => {
+    const nav = navState.current;
+    if (nav.key !== viewStorageKey) { nav.key = viewStorageKey; nav.fresh = true; navHistory.current = navHistories.get(viewStorageKey) ?? createHistory(location); }
+    const arrived = nav.travelling === locationKey;
+    nav.travelling = null;
+    const current = navHistory.current;
+    // Reopening the page adds where it opens to the stored steps; after that, until the saved view is in, it only settles.
+    const next = arrived ? current : nav.fresh && navHistories.has(viewStorageKey) ? visit(current, location) : settled && nav.settled ? visit(current, location) : replaceCurrent(current, location);
+    nav.fresh = false; nav.settled = settled;
+    navHistories.set(viewStorageKey, next);
+    if (next !== current) { navHistory.current = next; setNavVersion(version => version + 1); }
+    // The saved view went in during this commit: render once more so it settles here even when it changed nothing.
+    else if (!settled && hydrated.current) setNavVersion(version => version + 1);
+  }, [locationKey, settled, viewStorageKey]);
+  const travel = (delta: -1 | 1) => {
+    const next = step(navHistory.current, delta);
+    if (!next) return;
+    const target = currentOf(next);
+    navHistory.current = next; navHistories.set(viewStorageKey, next); navState.current.travelling = navKey(target); setNavVersion(version => version + 1);
+    setTab(target.tab); setSelectedId(target.agentId); setFocus(target.focus); setStatus(target.status); setReadFilter(target.readFilter); setShowSnoozed(target.snoozed);
+    setHarvestQueue([]); setEvidenceTarget(null);
+  };
+  const canGoBack = canStep(navHistory.current, -1), canGoForward = canStep(navHistory.current, 1);
   const snoozes = preferences.snapshot?.snoozes ?? noSnoozes;
   // Analysis sessions the observatory starts itself (智能分析 runners) are reached from their reports, not listed as work.
   // 撤销 (fork): a mark held for undo, or sent and not answered yet, already reads as read (the later entry of an Agent wins).
@@ -305,11 +338,14 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   // Opened from the sidebar's popover (screen params): select that Agent, or show 需要处理. Applied once the saved view is
   // restored and the directory has been read, so neither overrides it; `t` makes a repeated tap on the same entry count.
   const handledRequest = useRef<string | null>(null);
-  const request = params?.agent || params?.focus === "attention" ? `${params.agent ?? ""}|${params.focus ?? ""}|${params.t ?? ""}` : null;
+  // `unread` and `running` come from the sidebar's green and blue counts (fork).
+  const scopeFocus = params?.focus === "attention" || params?.focus === "unread" || params?.focus === "running" ? params.focus : null;
+  const request = params?.agent || scopeFocus ? `${params?.agent ?? ""}|${scopeFocus ?? ""}|${params?.t ?? ""}` : null;
   useEffect(() => {
     if (!request || handledRequest.current === request || !preferences.snapshot || !hydrated.current || !known) return;
     handledRequest.current = request;
-    if (params?.focus === "attention") { resetFilters(); setRange("all"); setTab("agents"); setFocus("attention"); }
+    if (scopeFocus === "attention") { resetFilters(); setRange("all"); setTab("agents"); setFocus("attention"); }
+    else if (scopeFocus === "unread" || scopeFocus === "running") showScope(scopeFocus);
     if (params?.agent) { setTab("agents"); setHarvestQueue([]); selectAgent(params.agent); }
   }, [request, preferences.snapshot, known]);
   const filterState: FilterState = { status, readFilter, sessionScope, checkout, workspace, provider };
@@ -418,6 +454,10 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     <ReadUndoScope theme={theme} compact={compact}>
     {pushDetail ? detail : <>
       {chrome ? <Toolbar theme={theme}>
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <IconButton theme={theme} size="sm" icon="ChevronLeft" label={t("coreDashboard.goBack")} disabled={!canGoBack} onPress={() => travel(-1)} testID="observatory-nav-back" />
+          <IconButton theme={theme} size="sm" icon="ChevronRight" label={t("coreDashboard.goForward")} disabled={!canGoForward} onPress={() => travel(1)} testID="observatory-nav-forward" />
+        </View>
         {archiveMode ? <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.foregroundMuted, fontSize: fontSize.small }}>{archiveSummary}</Text>
           : <ViewTabs theme={theme} value={tab} onChange={setTab} tabs={tabs} iconOnly={iconTabs} accessibilityLabel={t("coreDashboard.view")} />}
         <Spacer />

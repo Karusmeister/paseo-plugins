@@ -2,7 +2,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import type { PaseoApi } from "./paseo-types";
 import { createAgentDirectory, type AgentDirectoryApi, type AgentDirectorySubscription } from "../shared/directory-store";
 import { enrichAgents, type BackgroundAgent } from "../shared/background";
-import { applyArchiveReadOrigin, applyReadReceipt, type AgentRecord, type AgentTodo } from "../shared/model";
+import { applyArchiveReadOrigin, applyReadReceipt, matchesStatus, type AgentRecord, type AgentTodo } from "../shared/model";
 import { needsAttention } from "../shared/dashboard-model";
 import { isCompletionSnoozed, type CompletionSnooze, type ObservatorySettings } from "../shared/preferences";
 import { applyLiveExtras, attentionPhase, entryOf, getAttention, getLiveExtras, seeLiveIssue, loudPhases, phaseRank, waitingSince, ATTENTION_PHASES, type AttentionPhase, type AttentionResponse, type AttentionSummary, type LiveExtra, type LiveExtrasResponse } from "../shared/attention";
@@ -211,7 +211,7 @@ export class AttentionIndex {
   }
 
   /** Everything that needs you, by the page's rules, waiting longest first within each rank. */
-  private async waiting(): Promise<{ waiting: Waiting[]; truncated: boolean; ready: boolean; failed: boolean }> {
+  private async waiting(): Promise<{ waiting: Waiting[]; running: number; truncated: boolean; ready: boolean; failed: boolean }> {
     const [{ agents, truncated, ready, failed }, { snoozes, settings }] = await Promise.all([this.records(), this.sources.preferences()]);
     // The badge's reads keep running turns watched (原地打转 / 可能卡住), not only an open page's.
     void this.readTodos(agents);
@@ -219,16 +219,20 @@ export class AttentionIndex {
     const waiting = agents.filter(agent => needsAttention(agent, isCompletionSnoozed(agent, snoozes, now), { childCompletions: settings.childCompletions }))
       .map(agent => { const phase = attentionPhase(agent) ?? "unread" as const; return { agent, phase, rank: phaseRank[phase], since: waitingSince(agent, phase) }; })
       .sort((a, b) => a.rank - b.rank || (Date.parse(a.since ?? "") || Infinity) - (Date.parse(b.since ?? "") || Infinity) || a.agent.id.localeCompare(b.agent.id));
-    return { waiting, truncated, ready, failed };
+    // 执行中 for the blue badge: top-level Agents at work that are not already counted as needing you.
+    const counted = new Set(waiting.map(item => item.agent.id));
+    const running = agents.filter(agent => !agent.parentAgentId && matchesStatus(agent.status, "running") && !counted.has(agent.id)).length;
+    return { waiting, running, truncated, ready, failed };
   }
 
   async summary(): Promise<AttentionSummary> {
-    const { waiting, truncated, ready, failed } = await this.waiting(), now = this.now();
+    const { waiting, running, truncated, ready, failed } = await this.waiting(), now = this.now();
     // Todo progress is read for the page's live extras only; the badge does not need it.
     const scheduleFailures = this.sources.scheduleFailures ? await this.sources.scheduleFailures(now - 86_400_000).catch(() => null) : null;
     const alerts = this.sources.alerts?.();
     return { count: waiting.length, truncated, blocking: waiting.filter(item => item.rank === 0).length, loud: waiting.filter(item => loudPhases.has(item.phase)).length,
-      entries: waiting.slice(0, 8).map(item => entryOf(item.agent, item.phase)), scheduleFailures, ready, failed, chime: alerts?.chime ? chimeEvents(waiting, alerts) : null };
+      entries: waiting.slice(0, 8).map(item => entryOf(item.agent, item.phase)), scheduleFailures, ready, failed,
+      finished: waiting.filter(item => item.phase === "unread").length, running, chime: alerts?.chime ? chimeEvents(waiting, alerts) : null };
   }
 
   /**

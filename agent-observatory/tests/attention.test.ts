@@ -78,6 +78,8 @@ test("the server summary uses the page's rules: blocking first, oldest first, sn
   if (first.mode !== "full") return;
   assert.equal(first.count, 2); assert.equal(first.blocking, 1); assert.equal(first.scheduleFailures, 2); assert.equal(first.ready, true);
   assert.equal(first.failed, false); assert.equal(first.loud, 0);
+  // The sidebar's split (fork): one unread result (green); the running Agent waits on an approval, so it is not also blue.
+  assert.equal(first.finished, 1); assert.equal(first.running, 0);
   assert.deepEqual(first.entries.map(entry => [entry.agentId, entry.phase]), [["ask", "approval"], ["unread", "unread"]]);
   assert.equal((await index.read({ revision: first.revision })).mode, "unchanged");
   snoozes = [{ agentId: "unread", completionAt: "2026-10-11T01:00:00.000Z", until: "2026-10-11T05:00:00.000Z" }];
@@ -160,4 +162,13 @@ test("a quoted sentence of 120 characters fits the RPCs whatever the characters 
   const ask = askOf("🚀".repeat(200))!;
   assert.equal(Array.from(ask).length, 120);
   assert.equal(getLiveExtras.output.safeParse({ mode: "full", unchanged: false, revision: "r", agents: [{ agentId: "a", todo: null, note: null, noteAt: null, ask, askAt: T }] }).success, true);
+});
+
+test("when the current status began (fork): a finished turn's end, a wait's start, none while running", async () => {
+  const { statusSince } = await import("../shared/attention");
+  const unread = normalizeAgent({ id: "u", status: "idle", requiresAttention: true, attentionReason: "finished", attentionTimestamp: "2026-10-11T01:00:00.000Z", updatedAt: "2026-10-11T01:00:00.000Z", lastUserMessageAt: "2026-10-11T00:50:00.000Z" });
+  assert.equal(statusSince(unread), "2026-10-11T01:00:00.000Z");
+  assert.equal(statusSince(normalizeAgent({ id: "r", status: "running", updatedAt: T })), null, "running rows keep their live timer");
+  const approval = normalizeAgent({ id: "a", status: "running", pendingPermissions: [{ id: "1", kind: "tool", name: "Bash" }], updatedAt: "2026-10-11T03:00:00.000Z", lastActivityAt: "2026-10-11T03:00:00.000Z" });
+  assert.equal(typeof statusSince(approval), "string", "an approval waits from a known moment");
 });

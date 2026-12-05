@@ -52,6 +52,12 @@ const summarySchema = z.object({
   ready: z.boolean(),
   /** The server's latest directory read failed: no number either, and the popover says so. */
   failed: z.boolean(),
+  /**
+   * The sidebar's three badges (fork): `finished` is how many of `count` are unread results (green; the rest need your input,
+   * yellow), `running` the top-level Agents working now that need nothing from you (blue). Older servers send neither.
+   */
+  finished: z.number().int().nonnegative().optional(),
+  running: z.number().int().nonnegative().optional(),
   /** 提示音 (2.17): every waiting entry's event while the chime is on, null while it is off; older servers send none. */
   chime: chimeSchema.nullable().optional(),
 });
